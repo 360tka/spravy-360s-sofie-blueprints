@@ -92,6 +92,8 @@ export type GraphicObjectAttributes = {
 	role?: string
 	source?: string
 	sourceEnabled?: boolean | string
+	/** Render standalone gfx/source inside the DoubleBox ILU window bounds. */
+	insideIlu?: boolean | string
 	iluFile?: string
 	/**
 	 * @deprecated Ignored. Headline ILUs are always prerendered fullscreen
