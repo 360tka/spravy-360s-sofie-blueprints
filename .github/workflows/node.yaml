@@ -167,6 +167,14 @@ jobs:
 
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@v4
+        with:
+          name: sofie-demo-blueprints
+          buildkitd-config-inline: |
+            [worker.oci]
+              gc = true
+              reservedSpace = "1GB"
+              maxUsedSpace = "5GB"
+              minFreeSpace = "10%"
 
       - name: Log into registry ${{ env.REGISTRY }}
         uses: docker/login-action@v4
