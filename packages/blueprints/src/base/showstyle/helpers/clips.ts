@@ -282,7 +282,7 @@ export function isPgmWipeEffectsLayer(layer: string): boolean {
 	return PGM_WIPE_EFFECTS_LAYERS.has(layer)
 }
 
-function resolveVideoFileName(object: VideoObject): string | undefined {
+export function resolveVideoFileName(object: VideoObject): string | undefined {
 	const fromAttributes = object.attributes?.fileName
 	if (typeof fromAttributes === 'string' && fromAttributes.trim()) {
 		return fromAttributes.trim()
@@ -528,7 +528,24 @@ export function parseLayeredVideosFromObjects(
 ): IBlueprintPiece[] {
 	const videos = objects.filter((o): o is VideoObject => o.objectType === ObjectType.Video)
 
-	return videos.flatMap((object) => {
+	// Copied preset parts can duplicate layered videos. Each playLayer owns exactly one
+	// Caspar layer, so simultaneous copies can never both play — collapse each playLayer
+	// to a single object, preferring copies with an explicit editorial fileName over
+	// blank seeded duplicates (wipes always fall back to a default file, so without this
+	// every duplicated wipe emitted two pieces fighting over the exclusive pgm_wipe layer).
+	const deduped = new Map<string, VideoObject>()
+	for (const object of videos) {
+		const playLayer = getVideoPlayLayer(object)
+		if (!playLayer) continue
+		const existing = deduped.get(playLayer)
+		if (!existing) {
+			deduped.set(playLayer, object)
+		} else if (resolveVideoFileName(existing) === undefined && resolveVideoFileName(object) !== undefined) {
+			deduped.set(playLayer, object)
+		}
+	}
+
+	return [...deduped.values()].flatMap((object) => {
 		const playLayer = getVideoPlayLayer(object)
 		if (!playLayer) {
 			return []

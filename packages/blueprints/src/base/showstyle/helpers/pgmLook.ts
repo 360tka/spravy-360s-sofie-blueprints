@@ -32,6 +32,7 @@ import {
 	normalizeLayeredVideoFileName,
 	partHasOutroOverlay,
 	pgmWipeEffectsLayerForFile,
+	resolveVideoFileName,
 	resolveWipeAirCutMs,
 	resolveWipeDurationMs,
 	WIPE_FRAME_MS,
@@ -403,10 +404,13 @@ export function isLookComposeLayer(layer: string): boolean {
 }
 
 export function findWipeVideoObject(objects: SomeObject[]): VideoObject | undefined {
-	return objects.find(
+	const wipes = objects.filter(
 		(object): object is VideoObject =>
 			object.objectType === ObjectType.Video && getVideoPlayLayer(object) === 'wipe'
 	)
+	// Prefer the copy with an explicit fileName so transition timing resolves from the
+	// same object that survives dedupe in parseLayeredVideosFromObjects.
+	return wipes.find((object) => resolveVideoFileName(object) !== undefined) ?? wipes[0]
 }
 
 /** Map a slot-A layer id onto `slot` via {@link LOOK_A_TO_B} (identity for A). */
