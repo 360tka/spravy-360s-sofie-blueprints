@@ -278,6 +278,7 @@ describe('casparV2Graphics', () => {
 			},
 		]).pieces[0]
 
+		expect(piece?.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsInsideIlu)
 		const caspar = piece?.content.timelineObjects?.[0]?.content as TSR.TimelineContentCCGTemplate
 		expect(caspar?.data).toEqual({ source: 'TASR', insideIlu: true })
 	})

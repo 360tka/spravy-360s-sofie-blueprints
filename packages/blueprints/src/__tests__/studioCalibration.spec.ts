@@ -128,10 +128,10 @@ describe('studio calibration baseline', () => {
 		expect(layersA?.[3]).toBeUndefined()
 	})
 
-	it('calibration layers are mapped on LED 114 and BG B 117/119', () => {
+	it('calibration layers are mapped on LED 114 and BG B 114/119', () => {
 		const mappings = getCasparCGMappings({ studio: hybridCasparConfig })
 		expect(mappings[CasparCGLayers.CasparCGLedTestframe]?.options).toMatchObject({ channel: 1, layer: 114 })
-		expect(mappings[CasparCGLayers.CasparCGLookCalibCam]?.options).toMatchObject({ channel: 4, layer: 117 })
+		expect(mappings[CasparCGLayers.CasparCGLookCalibCam]?.options).toMatchObject({ channel: 4, layer: 114 })
 		expect(mappings[CasparCGLayers.CasparCGLookCalibFrame]?.options).toMatchObject({ channel: 4, layer: 119 })
 	})
 })
