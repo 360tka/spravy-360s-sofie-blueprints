@@ -7,6 +7,7 @@ import {
 	IOnTakeContext,
 	ITimelineEventContext,
 	PieceLifespan,
+	TimelineObjClassesCore,
 	TSR,
 } from '@sofie-automation/blueprints-integration'
 
@@ -22,11 +23,15 @@ import {
 	createVmixRecordingPiece,
 	LED_TEST_FRAME_FILE,
 } from '../base/showstyle/helpers/studioCalibration.js'
+import { createPgmCameraTimelineObjects } from '../base/showstyle/part-adapters/camera.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { getCasparCGMappings } from '../base/studio/applyConfig/mappings/casparcg.js'
-import { PGM_DOUBLEBOX_CAMERA_FILL } from '../base/studio/applyConfig/mappings/casparcgLayers.js'
+import {
+	PGM_DOUBLEBOX_CAMERA_FILL,
+	PGM_FULLSCREEN_CAMERA_FILL,
+} from '../base/studio/applyConfig/mappings/casparcgLayers.js'
 import { getVMixMappings } from '../base/studio/applyConfig/mappings/vmix.js'
 import { TimelineBlueprintExt } from '../base/studio/customTypes.js'
 import { StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
@@ -101,6 +106,32 @@ describe('studio calibration baseline', () => {
 		const cam = baselineObjects(hybridCasparConfig).find((obj) => obj.layer === CasparCGLayers.CasparCGLookCalibCam)
 		expect((cam?.content as TSR.TimelineContentCCGMedia)?.file).toBe('route://5')
 		expect((cam?.content as TSR.TimelineContentCCGMedia)?.mixer?.fill).toMatchObject(PGM_DOUBLEBOX_CAMERA_FILL)
+	})
+
+	it('keeps the fullscreen look-B camera prewarmed but invisible during rehearsal calibration', () => {
+		const cams = baselineObjects(hybridCasparConfig).filter(
+			(obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraB
+		)
+		expect(cams).toHaveLength(2)
+		const rehearsal = cams.find(
+			(obj) => !Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownRehearsal}`
+		)
+		const active = cams.find(
+			(obj) => !Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownActive}`
+		)
+		expect((rehearsal?.content as TSR.TimelineContentCCGMedia)?.mixer).toMatchObject({
+			fill: PGM_FULLSCREEN_CAMERA_FILL,
+			opacity: 0,
+		})
+		expect((active?.content as TSR.TimelineContentCCGMedia)?.mixer).toMatchObject({
+			fill: PGM_FULLSCREEN_CAMERA_FILL,
+			opacity: 1,
+		})
+	})
+
+	it('editorial look cameras restore opacity over the hidden rehearsal prewarm', () => {
+		const obj = createPgmCameraTimelineObjects(hybridCasparConfig, 'fullscreen', 'A')[0]
+		expect((obj?.content as TSR.TimelineContentCCGMedia)?.mixer).toMatchObject({ opacity: 1 })
 	})
 
 	it('vMix studios keep the calibration frame but move the camera onto look input B', () => {

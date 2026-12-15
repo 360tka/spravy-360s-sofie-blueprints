@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
+import { PieceLifespan, TimelineObjClassesCore, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { resolveWipeAirCutMs, WIPE_CUT_POINT_MS, WIPE_FRAME_MS } from '../base/showstyle/helpers/clips.js'
@@ -441,7 +441,7 @@ describe('casparV2Graphics', () => {
 		const routeA = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmRouteA)
 		const routeB = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmRoute)
 		const warmCam = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCamera)
-		const fullLookCam = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraB)
+		const fullLookCams = baseline.timelineObjects?.filter((obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraB)
 		const ingestCam = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraIngest)
 
 		expect(pgmClip2).toBeUndefined()
@@ -480,12 +480,25 @@ describe('casparV2Graphics', () => {
 		expect(warmCam?.content).toMatchObject({
 			file: 'route://5',
 		})
-		expect(fullLookCam?.enable).toEqual({ while: 1 })
-		expect(fullLookCam?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
-		})
+		expect(fullLookCams).toHaveLength(2)
+		for (const fullLookCam of fullLookCams ?? []) {
+			expect(fullLookCam.content).toMatchObject({
+				deviceType: TSR.DeviceType.CASPARCG,
+				type: TSR.TimelineContentTypeCasparCg.MEDIA,
+				file: 'route://5',
+			})
+		}
+		expect(
+			fullLookCams?.find(
+				(obj) =>
+					!Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownRehearsal}`
+			)?.content
+		).toMatchObject({ mixer: { opacity: 0 } })
+		expect(
+			fullLookCams?.find(
+				(obj) => !Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownActive}`
+			)?.content
+		).toMatchObject({ mixer: { opacity: 1 } })
 		expect(ingestCam?.enable).toEqual({ while: 1 })
 		expect(ingestCam?.content).toMatchObject({
 			deviceType: TSR.DeviceType.CASPARCG,
