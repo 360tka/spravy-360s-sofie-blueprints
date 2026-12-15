@@ -16,9 +16,17 @@ function isEffectsOverlayVideo(piece: VideoObject): boolean {
  * video so a GFX part that only has a clip still becomes an overlay intro.
  * Never treats wipe / bg-loop as the intro overlay.
  */
+function preferFilledCopy(videos: VideoObject[]): VideoObject | undefined {
+	// Copied preset parts can carry a blank seeded duplicate before the filled copy.
+	return videos.find((video) => parseClipEditorProps(video) !== undefined) ?? videos[0]
+}
+
 export function findIntroOverlayVideo(ingestPart: EditorIngestPart): VideoObject | undefined {
 	const videos = ingestPart.pieces.filter((p): p is VideoObject => (p.objectType as ObjectType) === ObjectType.Video)
-	return videos.find(isEffectsOverlayVideo) ?? videos.find((video) => !isLayeredVideoObject(video))
+	return (
+		preferFilledCopy(videos.filter(isEffectsOverlayVideo)) ??
+		preferFilledCopy(videos.filter((video) => !isLayeredVideoObject(video)))
+	)
 }
 
 export function parseIntro(ingestPart: EditorIngestPart): PartProps<IntroProps | InvalidProps> {

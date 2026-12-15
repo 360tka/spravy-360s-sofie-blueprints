@@ -435,9 +435,12 @@ export function isLayeredVideoObject(object: VideoObject): boolean {
 
 /** Main VT/VO takeover clip — excludes intro / bg-loop / wipe layered videos. */
 export function findMainVideoObject(objects: SomeObject[]): VideoObject | undefined {
-	return objects.find(
+	const candidates = objects.filter(
 		(object): object is VideoObject => object.objectType === ObjectType.Video && !isLayeredVideoObject(object)
 	)
+	// Copied preset parts can carry a blank seeded duplicate before the filled copy —
+	// the copy with editorial content must win over bare array order.
+	return candidates.find((object) => resolveVideoFileName(object) !== undefined) ?? candidates[0]
 }
 
 function layeredVideoSourceLayer(playLayer: VideoPlayLayer): SourceLayer {
