@@ -116,7 +116,11 @@ function getTemplateAttributes(
 
 	if (normalizedClip === 'gfx/source') {
 		const source = typeof templateAttributes.source === 'string' ? templateAttributes.source.trim() : ''
-		return source ? { source } : {}
+		if (!source) return {}
+		return {
+			source,
+			...(isTruthyAttribute(templateAttributes.insideIlu) ? { insideIlu: true } : {}),
+		}
 	}
 
 	const rawSourceEnabled = templateAttributes.sourceEnabled
