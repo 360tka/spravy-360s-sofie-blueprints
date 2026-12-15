@@ -83,16 +83,31 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 	})
 
 	it('prefers the themed clone over a blank copy already defaulted by ingest normalization', () => {
-		// Post-normalization shape: blank copies carry the default file — presence of a
-		// fileName cannot tell them apart, but a non-default file can only be editorial.
+		// Post-normalization shape: blank copies carry the default file AND a provenance
+		// flag — the explicit editorial duplicate must win regardless of array order.
+		const defaulted = wipeObject('seeded-defaulted', 'wipes/wipe')
+		defaulted.attributes.fileNameDefaulted = true
 		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
-			wipeObject('seeded-defaulted', 'wipes/wipe'),
+			defaulted,
 			wipeObject('cloned-themed', 'wipes/wipe_sjv'),
 		])
 
 		const wipePieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
 		expect(wipePieces).toHaveLength(1)
 		expect(wipePieces[0].name).toContain('wipe_sjv')
+	})
+
+	it('explicit copy wins even when its file equals the default (provenance, not value)', () => {
+		// Editorial file can legitimately equal the fallback — only provenance tells the
+		// copies apart, and the clone may carry different cutPoint/timing attributes.
+		const defaulted = wipeObject('seeded-defaulted', 'wipes/wipe')
+		defaulted.attributes.fileNameDefaulted = true
+		const explicit = wipeObject('cloned-explicit', 'wipes/wipe')
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [defaulted, explicit])
+
+		const wipePieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
+		expect(wipePieces).toHaveLength(1)
+		expect(wipePieces[0].externalId).toBe('cloned-explicit')
 	})
 
 	it('keeps sequential clips on the same layer at different times', () => {
@@ -142,10 +157,15 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 			duration: 2.5,
 			attributes: { fileName: 'wipes/wipe' },
 		})
-		// Copy-bug shape: every piece duplicated, seeded copy first.
+		// Copy-bug shape: every piece duplicated, blank preset-seeded copy first —
+		// the seeded wipe loses its editorial fileName, the clone keeps it.
 		const originals = payload.pieces.map((p) => ({ ...p }))
 		payload.pieces = [
-			...originals.map((p) => ({ ...p, id: p.id + '-seeded' })),
+			...originals.map((p) => ({
+				...p,
+				id: p.id + '-seeded',
+				attributes: p.objectType.toLowerCase() === 'wipe' ? {} : p.attributes,
+			})),
 			...originals.map((p) => ({ ...p, id: p.id + '-clone' })),
 		]
 

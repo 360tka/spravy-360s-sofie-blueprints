@@ -27,7 +27,7 @@ import {
 	DEFAULT_WIPE_DURATION_MS,
 	DEFAULT_WIPE_PREROLL_MS,
 	getVideoPlayLayer,
-	hasNonDefaultLayeredFile,
+	hasEditorialLayeredFileName,
 	isPgmWipeEffectsLayer,
 	isWipePocasieFile,
 	normalizeLayeredVideoFileName,
@@ -408,10 +408,10 @@ export function findWipeVideoObject(objects: SomeObject[]): VideoObject | undefi
 		(object): object is VideoObject =>
 			object.objectType === ObjectType.Video && getVideoPlayLayer(object) === 'wipe'
 	)
-	// Prefer the copy with a non-default (editorial) fileName so transition timing
-	// resolves from the same object that survives dedupe in parseLayeredVideosFromObjects —
-	// ingest writes default fileNames into blank copies, so mere presence cannot tell them apart.
-	return wipes.find((object) => hasNonDefaultLayeredFile(object)) ?? wipes[0]
+	// Prefer the copy with an editorially explicit fileName so transition timing resolves
+	// from the same object that survives dedupe in parseLayeredVideosFromObjects — ingest
+	// writes default fileNames into blank copies, so mere presence cannot tell them apart.
+	return wipes.find((object) => hasEditorialLayeredFileName(object)) ?? wipes[0]
 }
 
 /** Map a slot-A layer id onto `slot` via {@link LOOK_A_TO_B} (identity for A). */

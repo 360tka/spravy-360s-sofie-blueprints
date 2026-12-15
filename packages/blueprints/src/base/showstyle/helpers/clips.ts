@@ -17,7 +17,6 @@ import { CasparCGLayers, SisyfosLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { getAudioObjectOnLayer } from './audio.js'
 import { getPlaybackForceMuteChannels, getWipeForceMuteChannels } from './backgroundMusic.js'
-import { DEFAULT_OUTRO_FILE } from './graphics.js'
 import {
 	createMediaFileExpectedPackage,
 	DAILY_CLIP_PATH_PATTERN,
@@ -515,24 +514,14 @@ export function partHasOutroOverlay(objects: SomeObject[]): boolean {
 }
 
 /**
- * True when the object's file differs from the playLayer's fallback default.
- * Ingest normalization writes default fileNames into blank wipe / bg-loop / outro
- * copies, so post-ingest "has a fileName" cannot distinguish an editorially filled
- * clone from a blank seeded duplicate — but a non-default file can only be editorial.
+ * True when the object carries an editorially explicit fileName — not a blank copy
+ * that ingest normalization default-filled. Normalization marks default-filled copies
+ * with `fileNameDefaulted`; objects without the marker (e.g. not yet normalized) are
+ * treated as explicit when a fileName is present.
  */
-export function hasNonDefaultLayeredFile(object: VideoObject): boolean {
-	const fileName = resolveVideoFileName(object)
-	if (fileName === undefined) return false
-	const playLayer = getVideoPlayLayer(object)
-	const defaultFile =
-		playLayer === 'wipe'
-			? DEFAULT_WIPE_FILE
-			: playLayer === 'background'
-				? DEFAULT_BG_LOOP_FILE
-				: playLayer === 'effects'
-					? DEFAULT_OUTRO_FILE
-					: undefined
-	return defaultFile === undefined || fileName !== defaultFile
+export function hasEditorialLayeredFileName(object: VideoObject): boolean {
+	if (resolveVideoFileName(object) === undefined) return false
+	return object.attributes?.fileNameDefaulted !== true
 }
 
 /**
@@ -566,7 +555,7 @@ export function parseLayeredVideosFromObjects(
 		const existing = deduped.get(key)
 		if (!existing) {
 			deduped.set(key, object)
-		} else if (!hasNonDefaultLayeredFile(existing) && hasNonDefaultLayeredFile(object)) {
+		} else if (!hasEditorialLayeredFileName(existing) && hasEditorialLayeredFileName(object)) {
 			deduped.set(key, object)
 		}
 	}
