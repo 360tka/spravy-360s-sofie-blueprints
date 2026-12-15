@@ -102,7 +102,7 @@ export enum CasparCGLayers {
 	/** Look B DoubleBox compositing frame (BG B layer 118). */
 	CasparCGPgmDoubleBoxLoopB = 'casparcg_pgm_doublebox_loop_b',
 	/**
-	 * Look B pre-first-Take calibration CAM in the DoubleBox window (BG B layer 117,
+	 * Look B pre-first-Take calibration CAM in the DoubleBox window (BG B layer 114,
 	 * spare — never used by show pieces). Caspar-switched studios only.
 	 */
 	CasparCGLookCalibCam = 'casparcg_look_calib_cam',
@@ -113,6 +113,10 @@ export enum CasparCGLayers {
 	CasparCGLookCalibFrame = 'casparcg_look_calib_frame',
 
 	CasparCGGraphicsLowerThird = 'casparcg_graphics_l3d',
+	/** Look A SRC inside the DoubleBox ILU window (layer 117 — above ILU, under db_loop). */
+	CasparCGGraphicsInsideIlu = 'casparcg_graphics_inside_ilu',
+	/** Look B SRC inside the DoubleBox ILU window (layer 117). */
+	CasparCGGraphicsInsideIluB = 'casparcg_graphics_inside_ilu_b',
 	/** Headline L3D on the dedicated clean-GFX PGM channel (layer 121). */
 	CasparCGGraphicsHeadline = 'casparcg_graphics_headline',
 	/** Look A topic L3Ds that belong inside the wiped scene (BG A layer 121). */

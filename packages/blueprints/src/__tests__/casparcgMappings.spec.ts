@@ -219,6 +219,11 @@ describe('casparcgMappings', () => {
 			channel: 3,
 			layer: BgChannelLayers.DoubleBoxLoop,
 		})
+		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsInsideIlu)).toEqual({
+			mappingType: TSR.MappingCasparCGType.Layer,
+			channel: 3,
+			layer: BgChannelLayers.InsideIluGraphics,
+		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsPgmLowerThird)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
 			channel: 3,
@@ -252,6 +257,11 @@ describe('casparcgMappings', () => {
 			channel: 4,
 			layer: BgChannelLayers.DoubleBoxLoop,
 		})
+		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsInsideIluB)).toEqual({
+			mappingType: TSR.MappingCasparCGType.Layer,
+			channel: 4,
+			layer: BgChannelLayers.InsideIluGraphics,
+		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsPgmLowerThirdB)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
 			channel: 4,
@@ -271,7 +281,8 @@ describe('casparcgMappings', () => {
 
 	it('stacks DoubleBox story ILU above CAM on the look', () => {
 		expect(BgChannelLayers.IluPlayer).toBeGreaterThan(BgChannelLayers.Camera)
-		expect(BgChannelLayers.DoubleBoxLoop).toBeGreaterThan(BgChannelLayers.IluPlayer)
+		expect(BgChannelLayers.InsideIluGraphics).toBeGreaterThan(BgChannelLayers.IluPlayer)
+		expect(BgChannelLayers.DoubleBoxLoop).toBeGreaterThan(BgChannelLayers.InsideIluGraphics)
 		expect(PgmChannelLayers.IluPlayer).toBeGreaterThan(PgmChannelLayers.Camera)
 	})
 
@@ -328,6 +339,8 @@ describe('casparcgMappings', () => {
 		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayerSport]?.lookahead).toBe(LookaheadMode.PRELOAD)
 		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayerPocasie]?.lookahead).toBe(LookaheadMode.PRELOAD)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsLogo]?.lookahead).toBe(LookaheadMode.NONE)
+		expect(mappings[CasparCGLayers.CasparCGGraphicsInsideIlu]?.lookahead).toBe(LookaheadMode.NONE)
+		expect(mappings[CasparCGLayers.CasparCGGraphicsInsideIluB]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsPgmLowerThird]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsPgmLowerThirdB]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmEffectsPlayer).layer).toBe(PgmChannelLayers.EffectsPlayer)

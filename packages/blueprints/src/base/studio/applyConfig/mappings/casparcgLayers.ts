@@ -36,7 +36,8 @@ export const LedChannelLayers = {
  * `bg_loop` (110) is sticky underlay — never CLEAR/replace it. SYN/VT clips sit on
  * ClipPlayer (111) above it so clearing a clip cannot darken the CAM pane. Camera
  * (115) sits under ILU (116) so the left ILU window covers CAM overhang without
- * needing a left cover-crop; both sit under DoubleBoxLoop (118); L3D (121).
+ * needing a left cover-crop. Graphics clipped to the ILU window sit on 117 —
+ * above ILU, under DoubleBoxLoop (118); L3D (121).
  */
 export const BgChannelLayers = {
 	/** Sticky `loops/bg_loop` — shows through transparent CAM when the pane is empty. */
@@ -53,11 +54,14 @@ export const BgChannelLayers = {
 	IluPlayer: 116,
 	/** DoubleBox compositing frame (alpha loop) — above ILU/CAM, below L3D. */
 	DoubleBoxLoop: 118,
+	/** SRC / source pill clipped inside the DoubleBox ILU window. */
+	InsideIluGraphics: 117,
 	/**
-	 * Pre-first-Take calibration CAM in the DoubleBox window (spare layer above
-	 * ILU, under the calibration frame). Emptied at first Take.
+	 * Pre-first-Take calibration CAM in the DoubleBox window (spare layer —
+	 * below show CAM/ILU while idle, so 117 stays free for inside-ILU graphics).
+	 * Emptied at first Take.
 	 */
-	CalibrationCamera: 117,
+	CalibrationCamera: 114,
 	/**
 	 * Pre-first-Take calibration `loops/db_loop` frame — spare layer so the
 	 * per-part EMPTY cannot stomp real DoubleBox pieces on 118.

@@ -116,6 +116,7 @@ function lookStackMappings(
 	| CasparCGLayers.CasparCGPgmIluPlayer
 	| CasparCGLayers.CasparCGPgmCamera
 	| CasparCGLayers.CasparCGPgmDoubleBoxLoop
+	| CasparCGLayers.CasparCGGraphicsInsideIlu
 	| CasparCGLayers.CasparCGGraphicsPgmLowerThird
 > {
 	// PRELOAD (distance 1) on compose media layers: the immediate next part LOADBGs
@@ -128,6 +129,11 @@ function lookStackMappings(
 		[CasparCGLayers.CasparCGPgmIluPlayer]: casparPreloadMapping(channel, BgChannelLayers.IluPlayer),
 		[CasparCGLayers.CasparCGPgmCamera]: casparPreloadMapping(channel, BgChannelLayers.Camera),
 		[CasparCGLayers.CasparCGPgmDoubleBoxLoop]: lookDoubleBoxLoopMapping(channel, vmix),
+		[CasparCGLayers.CasparCGGraphicsInsideIlu]: casparLayerMapping(
+			channel,
+			BgChannelLayers.InsideIluGraphics,
+			LookaheadMode.NONE
+		),
 		// NONE: PRELOAD of the next L3D on the same CEF layer becomes CG UPDATE
 		// (text swap, no in/out animation). Takes must STOP then ADD instead.
 		[CasparCGLayers.CasparCGGraphicsPgmLowerThird]: casparLayerMapping(
@@ -150,6 +156,7 @@ function lookStackMappingsB(
 	| CasparCGLayers.CasparCGPgmIluPlayerB
 	| CasparCGLayers.CasparCGPgmCameraB
 	| CasparCGLayers.CasparCGPgmDoubleBoxLoopB
+	| CasparCGLayers.CasparCGGraphicsInsideIluB
 	| CasparCGLayers.CasparCGLookCalibCam
 	| CasparCGLayers.CasparCGLookCalibFrame
 	| CasparCGLayers.CasparCGGraphicsPgmLowerThirdB
@@ -160,6 +167,11 @@ function lookStackMappingsB(
 		[CasparCGLayers.CasparCGPgmIluPlayerB]: casparPreloadMapping(channel, BgChannelLayers.IluPlayer),
 		[CasparCGLayers.CasparCGPgmCameraB]: casparPreloadMapping(channel, BgChannelLayers.Camera),
 		[CasparCGLayers.CasparCGPgmDoubleBoxLoopB]: lookDoubleBoxLoopMapping(channel, vmix),
+		[CasparCGLayers.CasparCGGraphicsInsideIluB]: casparLayerMapping(
+			channel,
+			BgChannelLayers.InsideIluGraphics,
+			LookaheadMode.NONE
+		),
 		// Pre-first-Take calibration look on BG B — spare layers so the per-part
 		// OutOnRundownEnd EMPTY never fights show pieces on 115/118.
 		[CasparCGLayers.CasparCGLookCalibCam]: casparLayerMapping(

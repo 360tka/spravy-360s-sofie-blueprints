@@ -389,7 +389,7 @@ function getCasparProgramBaseline(config: StudioConfig): TimelineBlueprintExt[] 
 		// the first Take only RESUMEs — no cold PLAY of route://5 / bg_loop.
 		...([
 			createCameraIngestBaselineTimeline(config),
-			createFullLookBaselineCameraTimeline(config),
+			...createFullLookBaselineCameraTimeline(config),
 			createDoubleBoxBaselineCameraTimeline(config),
 		].filter(
 			(obj): obj is NonNullable<ReturnType<typeof createCameraIngestBaselineTimeline>> => obj !== undefined

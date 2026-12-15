@@ -1,4 +1,4 @@
-import { TSR } from '@sofie-automation/blueprints-integration'
+import { TimelineObjClassesCore, TSR } from '@sofie-automation/blueprints-integration'
 
 import { literal } from '../../../common/util.js'
 import { getHypercomposedChannels } from '../../studio/applyConfig/mappings/casparcg.js'
@@ -203,24 +203,33 @@ export function createDoubleBoxBaselineCameraTimeline(
 
 /**
  * Live CAM1 fullscreen on Full look (BG B / ch4 layer 115) for the whole rundown.
- * Rehearsal / pre-first-Take already shows presenter under baseline `route://4`.
+ * During rehearsal calibration it stays prewarmed at opacity 0 so the framed
+ * calibration camera on layer 114 is visible; editorial cameras restore opacity 1.
  */
 export function createFullLookBaselineCameraTimeline(
 	config: StudioConfig
-): TimelineBlueprintExt<PgmCameraTimelineContent> | undefined {
-	if (!config.casparcg.hypercomposed) return undefined
+): TimelineBlueprintExt<PgmCameraTimelineContent>[] {
+	if (!config.casparcg.hypercomposed) return []
 	const producer = getPgmCameraProducer(config)
-	if (!producer || !isLivePgmCameraProducer(producer)) return undefined
+	if (!producer || !isLivePgmCameraProducer(producer)) return []
 
-	return literal<TimelineBlueprintExt<PgmCameraTimelineContent>>({
-		id: '',
-		enable: { while: 1 },
-		priority: 0,
-		layer: CasparCGLayers.CasparCGPgmCameraB,
-		content: createLookCameraTimelineContent(config, producer, {
-			fill: { ...PGM_FULLSCREEN_CAMERA_FILL },
-		}),
-	})
+	return (
+		[
+			{ enable: { while: `.${TimelineObjClassesCore.RundownRehearsal}` }, opacity: 0 },
+			{ enable: { while: `.${TimelineObjClassesCore.RundownActive}` }, opacity: 1 },
+		] as const
+	).map(({ enable, opacity }) =>
+		literal<TimelineBlueprintExt<PgmCameraTimelineContent>>({
+			id: '',
+			enable,
+			priority: 0,
+			layer: CasparCGLayers.CasparCGPgmCameraB,
+			content: createLookCameraTimelineContent(config, producer, {
+				fill: { ...PGM_FULLSCREEN_CAMERA_FILL },
+				opacity,
+			}),
+		})
+	)
 }
 
 /**

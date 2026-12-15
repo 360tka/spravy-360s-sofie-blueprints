@@ -50,10 +50,11 @@ export function createPgmCameraTimelineObjects(
 ): TimelineBlueprintExt[] {
 	const mixer =
 		mode === 'fullscreen'
-			? { fill: { ...PGM_FULLSCREEN_CAMERA_FILL } }
+			? { fill: { ...PGM_FULLSCREEN_CAMERA_FILL }, opacity: 1 }
 			: {
-					// FILL only — cam sits under ILU (z-order) + db_loop cutouts (~80% right-stuck).
+					// Cam sits under ILU (z-order) + db_loop cutouts; opacity restores the hidden rehearsal prewarm.
 					fill: { ...PGM_DOUBLEBOX_CAMERA_FILL },
+					opacity: 1,
 				}
 	if (usesVmixProgram(config)) return createVMixLookCameraTimelineObjects(config, mixer.fill, undefined, lookSlot)
 

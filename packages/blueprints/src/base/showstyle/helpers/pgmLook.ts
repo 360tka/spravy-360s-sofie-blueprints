@@ -196,6 +196,7 @@ export const LOOK_A_LAYERS = {
 	camera: CasparCGLayers.CasparCGPgmCamera,
 	ilu: CasparCGLayers.CasparCGPgmIluPlayer,
 	doubleBoxLoop: CasparCGLayers.CasparCGPgmDoubleBoxLoop,
+	insideIlu: CasparCGLayers.CasparCGGraphicsInsideIlu,
 	lowerThird: CasparCGLayers.CasparCGGraphicsPgmLowerThird,
 } as const
 
@@ -205,6 +206,7 @@ export const LOOK_B_LAYERS = {
 	camera: CasparCGLayers.CasparCGPgmCameraB,
 	ilu: CasparCGLayers.CasparCGPgmIluPlayerB,
 	doubleBoxLoop: CasparCGLayers.CasparCGPgmDoubleBoxLoopB,
+	insideIlu: CasparCGLayers.CasparCGGraphicsInsideIluB,
 	lowerThird: CasparCGLayers.CasparCGGraphicsPgmLowerThirdB,
 } as const
 
@@ -214,6 +216,7 @@ export type LookLayers = {
 	camera: CasparCGLayers
 	ilu: CasparCGLayers
 	doubleBoxLoop: CasparCGLayers
+	insideIlu: CasparCGLayers
 	lowerThird: CasparCGLayers
 }
 
@@ -224,6 +227,7 @@ const LOOK_A_TO_B: Readonly<Record<string, string>> = {
 	[LOOK_A_LAYERS.camera]: LOOK_B_LAYERS.camera,
 	[LOOK_A_LAYERS.ilu]: LOOK_B_LAYERS.ilu,
 	[LOOK_A_LAYERS.doubleBoxLoop]: LOOK_B_LAYERS.doubleBoxLoop,
+	[LOOK_A_LAYERS.insideIlu]: LOOK_B_LAYERS.insideIlu,
 	[LOOK_A_LAYERS.lowerThird]: LOOK_B_LAYERS.lowerThird,
 }
 
@@ -233,11 +237,13 @@ const LOOK_COMPOSE_LAYERS = new Set<string>([
 	LOOK_A_LAYERS.camera,
 	LOOK_A_LAYERS.ilu,
 	LOOK_A_LAYERS.doubleBoxLoop,
+	LOOK_A_LAYERS.insideIlu,
 	LOOK_A_LAYERS.lowerThird,
 	LOOK_B_LAYERS.clip,
 	LOOK_B_LAYERS.camera,
 	LOOK_B_LAYERS.ilu,
 	LOOK_B_LAYERS.doubleBoxLoop,
+	LOOK_B_LAYERS.insideIlu,
 	LOOK_B_LAYERS.lowerThird,
 ])
 
@@ -1906,6 +1912,8 @@ function muteEditorialClipAudioDuringWipe(pieces: IBlueprintPiece[], wipeDuratio
 }
 
 const LOOK_L3D_TEMPLATE_LAYERS = new Set<string>([
+	CasparCGLayers.CasparCGGraphicsInsideIlu,
+	CasparCGLayers.CasparCGGraphicsInsideIluB,
 	CasparCGLayers.CasparCGGraphicsPgmLowerThird,
 	CasparCGLayers.CasparCGGraphicsPgmLowerThirdB,
 ])

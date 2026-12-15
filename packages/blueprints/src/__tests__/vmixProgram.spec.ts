@@ -520,6 +520,14 @@ describe('vMix studio baseline + mappings', () => {
 			channel: 2,
 			layer: BgChannelLayers.GraphicsLowerThird,
 		})
+		expect(mappings[CasparCGLayers.CasparCGGraphicsInsideIlu]?.options).toMatchObject({
+			channel: 2,
+			layer: BgChannelLayers.InsideIluGraphics,
+		})
+		expect(mappings[CasparCGLayers.CasparCGGraphicsInsideIluB]?.options).toMatchObject({
+			channel: 3,
+			layer: BgChannelLayers.InsideIluGraphics,
+		})
 		expect(mappings[CasparCGLayers.CasparCGGraphicsPgmLowerThirdB]?.options).toMatchObject({
 			channel: 3,
 			layer: BgChannelLayers.GraphicsLowerThird,

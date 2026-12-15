@@ -426,6 +426,20 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(adLibPieces[0].content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsPgmLowerThirdB)
 	})
 
+	it('remaps inside-ILU source graphics onto the active look slot', () => {
+		const context = mockSegmentContext()
+		const part = { externalId: 'inside-ilu-src', title: 'inside ilu src' }
+		const pieces = [
+			{
+				content: {
+					timelineObjects: [{ layer: CasparCGLayers.CasparCGGraphicsInsideIlu, content: {} }],
+				},
+			},
+		] as unknown as IBlueprintPiece[]
+		finalizeHypercomposedPart(context, hybridCasparConfig, part, 'inside-ilu-src', [], pieces, 'B')
+		expect(pieces[0].content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsInsideIluB)
+	})
+
 	it('ping-pongs smoke headlines across idle look channels (3→4→3)', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-headlines')

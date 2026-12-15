@@ -635,6 +635,12 @@ function getGraphicTlLayer(object: GraphicObjectBase): CasparCGLayers {
 		// channel — unused during the opening, so the nameplate survives the look
 		// A↔B swaps instead of being EMPTYed with the outgoing look's L3D layer.
 		return CasparCGLayers.CasparCGGraphicsHeadline
+	} else if (
+		normalizeGraphicClipName(object.clipName) === 'gfx/source' &&
+		isTruthyAttribute(object.attributes.insideIlu)
+	) {
+		// Inside-ILU SRC must slide below db_loop: layer 117 sits between ILU 116 and db_loop 118.
+		return CasparCGLayers.CasparCGGraphicsInsideIlu
 	} else if (isPgmL3dGraphic(object)) {
 		// Non-headline L3Ds ride the active look feed so transitions remove them atomically.
 		return CasparCGLayers.CasparCGGraphicsPgmLowerThird

@@ -24,7 +24,7 @@ export const CALIBRATION_FRAME_FILE = 'loops/db_loop'
 /**
  * OutOnRundownEnd EMPTYs on the calibration layers so the baseline testframe /
  * look-B db_loop+cam die with the first Take, whichever part is taken first.
- * Emitted into every part — the spare calibration layers (LED 114, BG B 117/119)
+ * Emitted into every part — the spare calibration layers (LED 114, BG B 114/119)
  * are never touched by show pieces, so these clears cannot fight them.
  */
 export function createStudioCalibrationClearPiece(partExternalId: string, config?: StudioConfig): IBlueprintPiece {
