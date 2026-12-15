@@ -82,6 +82,36 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))).toHaveLength(1)
 	})
 
+	it('prefers the themed clone over a blank copy already defaulted by ingest normalization', () => {
+		// Post-normalization shape: blank copies carry the default file — presence of a
+		// fileName cannot tell them apart, but a non-default file can only be editorial.
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+			wipeObject('seeded-defaulted', 'wipes/wipe'),
+			wipeObject('cloned-themed', 'wipes/wipe_sjv'),
+		])
+
+		const wipePieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
+		expect(wipePieces).toHaveLength(1)
+		expect(wipePieces[0].name).toContain('wipe_sjv')
+	})
+
+	it('keeps sequential clips on the same layer at different times', () => {
+		const first = effectsObject('early', 'assets/intro_michal.mov')
+		const late = { ...effectsObject('late', 'assets/outro.mov'), objectTime: 20000 }
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [first, late])
+
+		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))).toHaveLength(2)
+	})
+
+	it('collapses simultaneous copies even when both carry non-default files', () => {
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+			wipeObject('a', 'wipes/wipe_sjv'),
+			wipeObject('b', 'wipes/wipe_sport'),
+		])
+
+		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))).toHaveLength(1)
+	})
+
 	it('findWipeVideoObject prefers the copy with an explicit fileName', () => {
 		const wipe = findWipeVideoObject([
 			wipeObject('seeded-blank'),
