@@ -408,10 +408,16 @@ export function findWipeVideoObject(objects: SomeObject[]): VideoObject | undefi
 		(object): object is VideoObject =>
 			object.objectType === ObjectType.Video && getVideoPlayLayer(object) === 'wipe'
 	)
+	if (wipes.length === 0) return undefined
+	// The transition fires at part start — only the earliest-scheduled wipe drives it.
+	// Later wipes are independent editorial effects; their cutPoint must not move the
+	// initial cut outside the first wipe's cover frame.
+	const earliest = Math.min(...wipes.map((wipe) => wipe.objectTime ?? 0))
+	const atTransition = wipes.filter((wipe) => (wipe.objectTime ?? 0) === earliest)
 	// Prefer the copy with an editorially explicit fileName so transition timing resolves
 	// from the same object that survives dedupe in parseLayeredVideosFromObjects — ingest
 	// writes default fileNames into blank copies, so mere presence cannot tell them apart.
-	return wipes.find((object) => hasEditorialLayeredFileName(object)) ?? wipes[0]
+	return atTransition.find((object) => hasEditorialLayeredFileName(object)) ?? atTransition[0]
 }
 
 /** Map a slot-A layer id onto `slot` via {@link LOOK_A_TO_B} (identity for A). */

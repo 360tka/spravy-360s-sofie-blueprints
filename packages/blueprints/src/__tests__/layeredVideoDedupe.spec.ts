@@ -136,6 +136,18 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		expect(wipe?.id).toBe('cloned-filled')
 	})
 
+	it('findWipeVideoObject uses the earliest-scheduled wipe for the transition, not a later explicit one', () => {
+		const early = wipeObject('early-defaulted', 'wipes/wipe')
+		early.attributes.fileNameDefaulted = true
+		early.attributes.cutPoint = 380
+		const late = { ...wipeObject('late-themed', 'wipes/wipe_sjv'), objectTime: 20000 }
+		late.attributes.cutPoint = 900
+
+		const wipe = findWipeVideoObject([early, late] as SomeObject[])
+
+		expect(wipe?.id).toBe('early-defaulted')
+	})
+
 	it('end-to-end: duplicated MOD part produces a single in-transition wipe piece', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-intro')
