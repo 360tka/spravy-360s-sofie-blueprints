@@ -217,10 +217,11 @@ export function planVmixRecordingDeadlineReconcile(
 		for (const copy of copies) {
 			const enable = copy.piece.enable as { start?: number; duration?: number }
 			if (enable?.duration === undefined) continue
-			// Core-continued infinite copies have their enable owned by the continuation
-			// logic — updating it does not stick. They are already unbounded, which is
-			// exactly the withdrawn state, so nothing is needed for them here.
-			if (copy.infinite) continue
+			// Only Core-CONTINUED copies have their enable owned by the continuation
+			// logic — an original instance is still blueprint-controlled, so it keeps
+			// piece identity through in-place updates. Continued copies are already
+			// unbounded, which is exactly the withdrawn state.
+			if (copy.infinite && (copy.infinite.fromPreviousPart || copy.infinite.fromPreviousPlayhead)) continue
 			const { duration: _dropped, ...rest } = enable
 			updatePieces.push({ id: copy._id, enable: { start: 0, ...rest } })
 		}
@@ -238,6 +239,9 @@ export function planVmixRecordingDeadlineReconcile(
 	for (const copy of copies) {
 		const enable = copy.piece.enable as { duration?: number } | undefined
 		if (enable?.duration === undefined) continue
+		// Only Core-CONTINUED copies cannot be corrected in place — their deadline
+		// stays owned by the inserted OFF one-shot. Originals are blueprint-controlled.
+		if (copy.infinite && (copy.infinite.fromPreviousPart || copy.infinite.fromPreviousPlayhead)) continue
 		if (enable.duration === durationMs) endIsCorrect = true
 		else if (!staleCopy) staleCopy = copy
 	}

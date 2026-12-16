@@ -593,20 +593,17 @@ export function layeredCopyPreferenceScore(object: VideoObject): number {
  * MEDIA route cut in {@link finalizeHypercomposedPart}).
  * These are NOT adlibs — they play on take so operators have absolute control.
  */
-export function parseLayeredVideosFromObjects(
-	context: ICommonContext,
-	config: StudioConfig,
-	objects: SomeObject[],
-	/** SJV/ŠPORT SYN: the mic rides the live read — wipe mutes keep Playback ducking but leave Host open. */
-	keepHostLive: boolean = false
-): IBlueprintPiece[] {
+/**
+ * Copied preset parts can duplicate layered videos. Each playLayer owns exactly one
+ * Caspar layer, so simultaneous copies can never both play — collapse each playLayer
+ * to a single object, preferring copies with an explicit editorial fileName over
+ * blank seeded duplicates (wipes always fall back to a default file, so without this
+ * every duplicated wipe emitted two pieces fighting over the exclusive pgm_wipe layer).
+ * Exported so derived-timing logic can reason about the exact same survivor selection
+ * the generated pieces use — a discarded placeholder must never shape the part clock.
+ */
+export function dedupeLayeredVideoObjects(objects: SomeObject[]): VideoObject[] {
 	const videos = objects.filter((o): o is VideoObject => o.objectType === ObjectType.Video)
-
-	// Copied preset parts can duplicate layered videos. Each playLayer owns exactly one
-	// Caspar layer, so simultaneous copies can never both play — collapse each playLayer
-	// to a single object, preferring copies with an explicit editorial fileName over
-	// blank seeded duplicates (wipes always fall back to a default file, so without this
-	// every duplicated wipe emitted two pieces fighting over the exclusive pgm_wipe layer).
 	const deduped = new Map<string, VideoObject>()
 	for (const object of videos) {
 		const playLayer = getVideoPlayLayer(object)
@@ -625,6 +622,17 @@ export function parseLayeredVideosFromObjects(
 			deduped.set(key, object)
 		}
 	}
+	return [...deduped.values()]
+}
+
+export function parseLayeredVideosFromObjects(
+	context: ICommonContext,
+	config: StudioConfig,
+	objects: SomeObject[],
+	/** SJV/ŠPORT SYN: the mic rides the live read — wipe mutes keep Playback ducking but leave Host open. */
+	keepHostLive: boolean = false
+): IBlueprintPiece[] {
+	const deduped = dedupeLayeredVideoObjects(objects)
 
 	// In hypercomposed studios vMix owns every transition: only the earliest wipe
 	// becomes the part-start Take (see finalizeHypercomposedPart). Later-offset
@@ -634,14 +642,14 @@ export function parseLayeredVideosFromObjects(
 	const hypercomposed = Boolean(config.casparcg.hypercomposed)
 	const earliestWipeTime = hypercomposed
 		? Math.min(
-				...[...deduped.values()]
+				...deduped
 					.filter((object) => getVideoPlayLayer(object) === 'wipe')
 					.map((object) => object.objectTime ?? 0),
 				Number.POSITIVE_INFINITY
 			)
 		: Number.POSITIVE_INFINITY
 
-	return [...deduped.values()].flatMap((object) => {
+	return deduped.flatMap((object) => {
 		const playLayer = getVideoPlayLayer(object)
 		if (!playLayer) {
 			return []

@@ -43,6 +43,30 @@ export function syncIngestUpdateToPartInstance(
 		(instance) => instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string)
 	)
 	if (!recordingPieces.length) return
+
+	// A completed stop is history, not an editable deadline. On the part currently
+	// on air, once the armed deadline has passed vMix has already stopped — any
+	// correction would reactivate the recording-ON (splitting one recording into
+	// two with a gap) or shuffle an already-spent OFF. Restarting is a playout
+	// decision, never an ingest edit.
+	if (_playoutStatus === 'current') {
+		const startedPlayback = _existingPartInstance.partInstance.timings?.reportedStartedPlayback
+		if (typeof startedPlayback === 'number' && startedPlayback > 0) {
+			const elapsedMs = Date.now() - startedPlayback
+			const armedDeadlines = recordingPieces.flatMap((instance) => {
+				if (instance.piece.externalId === 'outro_vmix_recording_stop') {
+					// The boundary is the stop piece's own start: once it activates, the
+					// stop is executing — editing anything now can reactivate the ON
+					// underneath it and split the recording.
+					const start = (instance.piece.enable as { start?: number })?.start
+					return typeof start === 'number' ? [start] : []
+				}
+				const duration = (instance.piece.enable as { duration?: number })?.duration
+				return typeof duration === 'number' ? [duration] : []
+			})
+			if (armedDeadlines.length && elapsedMs > Math.min(...armedDeadlines)) return
+		}
+	}
 	// Use the duration Core actually accepted — updatePartInstance clamps the
 	// request for parts already on air, and the recording deadline must match the
 	// clock the part will really follow.
