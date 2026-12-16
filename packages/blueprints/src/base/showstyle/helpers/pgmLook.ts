@@ -1796,20 +1796,18 @@ function duckMediaObjectAtBoundary(
 	outroStartMs: number,
 	setVolume: (obj: TimelineBlueprintExt, volume: number) => void
 ): void {
-	if (absoluteObjStartMs >= outroStartMs) {
-		setVolume(obj, 0)
-		return
-	}
-	const muteAtMs = Math.max(0, Math.floor(outroStartMs - absoluteObjStartMs))
-	// Hot-play reveal keyframes can carry volume — any scheduled after the boundary
-	// would re-raise it, and a clip that only starts playing inside the cue should
-	// be silent from its first audible frame anyway.
+	// Hot-play reveal keyframes can carry volume — keyframe content deep-merges,
+	// so any volume-carrying keyframe after the boundary would re-raise it. For
+	// objects starting inside the cue that is every keyframe (threshold 0); for
+	// objects already playing, the ones at or after the boundary.
+	const keyframeThresholdMs =
+		absoluteObjStartMs >= outroStartMs ? 0 : Math.max(0, Math.floor(outroStartMs - absoluteObjStartMs))
 	const keyframes = (obj.keyframes ?? []).map((keyframe) => {
 		const start = (keyframe.enable as { start?: number })?.start
 		const mixer = (keyframe.content as { mixer?: { volume?: number } })?.mixer
 		if (
 			typeof start === 'number' &&
-			start >= muteAtMs &&
+			start >= keyframeThresholdMs &&
 			mixer &&
 			typeof mixer.volume === 'number' &&
 			mixer.volume > 0
@@ -1821,6 +1819,12 @@ function duckMediaObjectAtBoundary(
 		}
 		return keyframe
 	})
+	if (absoluteObjStartMs >= outroStartMs) {
+		setVolume(obj, 0)
+		obj.keyframes = keyframes
+		return
+	}
+	const muteAtMs = keyframeThresholdMs
 	obj.keyframes = [
 		...keyframes,
 		{

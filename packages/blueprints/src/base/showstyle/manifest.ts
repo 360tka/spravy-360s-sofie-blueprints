@@ -33,7 +33,11 @@ import {
 	retimeCountupRevealPieceForShowClock,
 } from './helpers/countupReveal.js'
 import { armIdleLookPreviewForNext, armLastHeadlineHoldForNext } from './helpers/pgmLook.js'
-import { createVmixRecordingPiece, createVmixRecordingStopPiece } from './helpers/studioCalibration.js'
+import {
+	createVmixRecordingPiece,
+	createVmixRecordingStopPiece,
+	vmixRecordingStopStartMs,
+} from './helpers/studioCalibration.js'
 import { getRundown } from './rundown/index.js'
 import { syncIngestUpdateToPartInstance } from './syncIngestUpdateToPartInstance.js'
 import { validateConfig } from './validateConfig.js'
@@ -383,7 +387,7 @@ async function ensureVmixRecordingPiece(
 	// Reconcile, not just presence-check: the part clock can change after arming
 	// (ingest refresh rewrites expectedDuration on the same instance), and a stale
 	// instruction would still end the recording at the old deadline.
-	const desiredStopStart = Math.max(0, durationMs - 40)
+	const desiredStopStart = vmixRecordingStopStartMs(durationMs)
 	let endIsCorrect = false
 	const staleStopIds: string[] = []
 	let staleFiniteCopyId: string | undefined

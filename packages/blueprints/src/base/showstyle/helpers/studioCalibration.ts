@@ -130,11 +130,16 @@ export function createVmixRecordingPiece(durationMs?: number): IBlueprintPiece {
  * the layer at `startMs` and emits STOP_RECORDING without mutating the existing
  * piece. OutOnRundownEnd so a stray copy cannot re-enable recording afterwards.
  */
+// Two frames before expectedDuration so the piece still lands inside the
+// part when auto-next would cut at exactly that instant. Shared with the
+// reconcile path, which must recognize the factory's output as correct.
+export function vmixRecordingStopStartMs(startMs: number): number {
+	return Math.max(0, startMs - 40)
+}
+
 export function createVmixRecordingStopPiece(startMs: number): IBlueprintPiece {
 	return literal<IBlueprintPiece>({
-		// Two frames before expectedDuration so the piece still lands inside the
-		// part when auto-next would cut at exactly that instant.
-		enable: { start: Math.max(0, startMs - 40) },
+		enable: { start: vmixRecordingStopStartMs(startMs) },
 		externalId: 'outro_vmix_recording_stop',
 		name: 'vMix recording stop',
 		lifespan: PieceLifespan.OutOnRundownEnd,
