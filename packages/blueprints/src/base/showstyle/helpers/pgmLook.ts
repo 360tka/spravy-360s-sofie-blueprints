@@ -26,7 +26,7 @@ import {
 	applyCrossSlotWipeAirCutBias,
 	DEFAULT_WIPE_DURATION_MS,
 	DEFAULT_WIPE_PREROLL_MS,
-	findOutroVideoObjects,
+	earliestOutroOffsetMs,
 	getVideoPlayLayer,
 	isPgmWipeEffectsLayer,
 	isWipePocasieFile,
@@ -1498,8 +1498,7 @@ export function finalizeHypercomposedPart(
 		// before it keep their audio instead of going silent for the whole part.
 		// Ducking starts at the earliest playable outro cue — array order must not
 		// move the boundary when several time-distinct outros survive dedupe.
-		const outroStartMs = Math.min(...findOutroVideoObjects(objects).map((object) => object.objectTime ?? 0))
-		const outroBoundaryMs = Number.isFinite(outroStartMs) ? outroStartMs : 0
+		const outroBoundaryMs = earliestOutroOffsetMs(objects) ?? 0
 		muteLookClipAudioForRestOfPart(pieces, outroBoundaryMs)
 		mutePgmWipeOverlayAudio(pieces, outroBoundaryMs)
 	}

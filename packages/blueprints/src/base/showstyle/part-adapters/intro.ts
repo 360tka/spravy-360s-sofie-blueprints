@@ -41,12 +41,14 @@ export function generateIntroPart(
 	const graphics = parseGraphicsFromObjects(config, part.objects, context)
 	if (graphics.pieces) pieces.push(...graphics.pieces)
 
-	const introDurationMs =
-		part.payload.duration > 0
-			? part.payload.duration
-			: part.payload.clipProps.duration && part.payload.clipProps.duration > 0
-				? part.payload.clipProps.duration
-				: undefined
+	// A clip-derived duration must reach the END of the cue: the overlay piece
+	// keeps its start offset on the timeline, so bare clip length would let an
+	// automatic Take fire mid-cue when the cue starts late.
+	const clipDerivedDurationMs =
+		part.payload.clipProps.duration && part.payload.clipProps.duration > 0
+			? (part.payload.clipProps.objectTimeMs ?? 0) + part.payload.clipProps.duration
+			: undefined
+	const introDurationMs = part.payload.duration > 0 ? part.payload.duration : clipDerivedDurationMs
 	pieces.push(createIntroBackgroundMusicMutePiece(config, part.payload.externalId, introDurationMs))
 	// Do not PLAY countup here. Reveal is opacity 0 until the first wipe into DoubleBox
 	// after MOD; a mute piece would start PLAY at opacity 1 under the intro overlay.
@@ -54,12 +56,7 @@ export function generateIntroPart(
 
 	const clips = parseClipsFromObjects(context, config, part.objects)
 
-	const expectedDuration =
-		part.payload.duration > 0
-			? part.payload.duration
-			: part.payload.clipProps.duration && part.payload.clipProps.duration > 0
-				? part.payload.clipProps.duration
-				: undefined
+	const expectedDuration = part.payload.duration > 0 ? part.payload.duration : clipDerivedDurationMs
 	const autoNext = FORCE_INTRO_AUTO_NEXT ? autoNextForced(expectedDuration) : false
 	const result: BlueprintResultPart = {
 		part: {

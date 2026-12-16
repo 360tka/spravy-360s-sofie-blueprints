@@ -28,6 +28,8 @@ import { createVisionMixerObjects } from './visionMixer.js'
 export interface ClipProps {
 	fileName: string
 	duration?: number
+	/** Milliseconds after part start at which the clip is scheduled (object objectTime). */
+	objectTimeMs?: number
 	sourceDuration?: number
 	/** Milliseconds to SEEK into the file. */
 	trimInMs?: number
@@ -321,6 +323,7 @@ export function parseClipEditorProps(object: VideoObject): ClipProps | undefined
 	return {
 		fileName,
 		duration: object.duration,
+		objectTimeMs: object.objectTime ?? 0,
 		sourceDuration,
 		trimInMs: secondsAttributeToMs(object.attributes?.trimIn),
 		trimOutMs: secondsAttributeToMs(object.attributes?.trimOut),
@@ -526,6 +529,16 @@ export function findOutroVideoObjects(objects: SomeObject[]): VideoObject[] {
 /** The first playable `assets/outro` effects video in this part, when present. */
 export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undefined {
 	return findOutroVideoObjects(objects)[0]
+}
+
+/**
+ * The earliest scheduled start among the part's playable outro cues — the one
+ * boundary every consumer (audio ducking, bed end, mic ramp) must agree on, so
+ * array order can never move which cue the bed or the fade follows.
+ */
+export function earliestOutroOffsetMs(objects: SomeObject[]): number | undefined {
+	const offsets = findOutroVideoObjects(objects).map((object) => object.objectTime ?? 0)
+	return offsets.length ? Math.min(...offsets) : undefined
 }
 
 /** True when this part plays `assets/outro` (or RE piece type outro) on PGM 210. */

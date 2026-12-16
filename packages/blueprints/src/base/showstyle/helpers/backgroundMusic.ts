@@ -456,7 +456,12 @@ export function createBackgroundMusicMutePiece(
 	// (`usesVmixProgram` → getVMixProgramBaseline): on a vMix studio without the
 	// program path the baseline never restores the mic, so ramping here would
 	// leave the presenter's mic at 0 after the part ends.
-	const micRampObjects = usesVmixProgram(config) ? createVmixMicRampDownTimelineObjects(config, prerollMs, 2) : []
+	// The ramp must follow the cue, not the take: with a delayed outro the mic
+	// stays up for speech before the jingle and fades as it starts — same offset
+	// the bed end already uses.
+	const micRampObjects = usesVmixProgram(config)
+		? createVmixMicRampDownTimelineObjects(config, prerollMs + outroOffsetMs, 2)
+		: []
 	const bedEndObjects =
 		label === 'Outro' ? createOutroBedEndTimelineObjects(config, prerollMs, activeBed, outroOffsetMs) : []
 	return literal<IBlueprintPiece>({
