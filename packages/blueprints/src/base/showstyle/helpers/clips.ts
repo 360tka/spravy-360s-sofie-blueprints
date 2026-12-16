@@ -516,6 +516,9 @@ export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undef
 	return objects.find((obj): obj is VideoObject => {
 		if (obj.objectType !== ObjectType.Video) return false
 		if (getVideoPlayLayer(obj) !== 'effects') return false
+		// A filename-less outro-typed object generates no piece — treating it as the
+		// active outro would mute beds/duck audio for a soundtrack that never plays.
+		if (resolveVideoFileName(obj) === undefined) return false
 		return isOutroVideoObject(obj)
 	})
 }
@@ -534,6 +537,18 @@ export function partHasOutroOverlay(objects: SomeObject[]): boolean {
 export function hasEditorialLayeredFileName(object: VideoObject): boolean {
 	if (resolveVideoFileName(object) === undefined) return false
 	return object.attributes?.fileNameDefaulted !== true
+}
+
+/**
+ * Dedupe survivor ranking: an editorially explicit copy beats a copy that ingest
+ * default-filled, and any playable copy beats a blank one — a blank first copy
+ * must never shadow a playable duplicate, or generation discards it and the
+ * layer goes silent.
+ */
+function layeredCopyPreferenceScore(object: VideoObject): number {
+	if (hasEditorialLayeredFileName(object)) return 2
+	if (resolveVideoFileName(object) !== undefined) return 1
+	return 0
 }
 
 /**
@@ -570,7 +585,7 @@ export function parseLayeredVideosFromObjects(
 		const existing = deduped.get(key)
 		if (!existing) {
 			deduped.set(key, object)
-		} else if (!hasEditorialLayeredFileName(existing) && hasEditorialLayeredFileName(object)) {
+		} else if (layeredCopyPreferenceScore(object) > layeredCopyPreferenceScore(existing)) {
 			deduped.set(key, object)
 		}
 	}

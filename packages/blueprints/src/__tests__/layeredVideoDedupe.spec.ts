@@ -143,6 +143,21 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		expect((outroPieces[0].enable as { duration?: number }).duration).toBeUndefined()
 	})
 
+	it('prefers a playable default-filled copy over a blank first copy', () => {
+		// Neither copy is editorially explicit, but the blank one generates nothing —
+		// first-copy ordering must never shadow a copy that can actually play.
+		const blank = effectsObject('blank-first')
+		blank.attributes.videoPieceType = 'intro'
+		const defaulted = effectsObject('defaulted-second', 'assets/intro_michal')
+		defaulted.attributes.videoPieceType = 'intro'
+		defaulted.attributes.fileNameDefaulted = true
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [blank, defaulted])
+
+		const introPieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))
+		expect(introPieces).toHaveLength(1)
+		expect(introPieces[0].name).toContain('intro_michal')
+	})
+
 	it('keeps sequential clips on the same layer at different times', () => {
 		const first = effectsObject('early', 'assets/intro_michal.mov')
 		const late = { ...effectsObject('late', 'assets/outro.mov'), objectTime: 20000 }
