@@ -18,30 +18,39 @@ function isEffectsOverlayVideo(piece: VideoObject): boolean {
  */
 function preferFilledCopy(videos: VideoObject[]): VideoObject | undefined {
 	// Copied preset parts can carry a blank seeded duplicate before the filled copy.
-	// Editorial copies first on the same provenance rule as the layered dedupe — a
-	// blank outro copy default-filled by ingest still resolves, so resolution order
-	// alone would feed the seeded copy's timing into the part.
+	// Editorial copies first on the same provenance rule as the layered dedupe —
+	// a blank outro copy default-filled by ingest still resolves, so resolution
+	// order alone would feed the seeded copy's timing into the part. Only a
+	// resolvable copy may win: an unusable candidate must never veto the fallback
+	// groups (a blank intro placeholder must not invalidate a playable outro).
 	return (
 		videos.find((video) => hasEditorialLayeredFileName(video) && parseClipEditorProps(video) !== undefined) ??
-		videos.find((video) => parseClipEditorProps(video) !== undefined) ??
-		videos[0]
+		videos.find((video) => parseClipEditorProps(video) !== undefined)
 	)
 }
 
 export function findIntroOverlayVideo(ingestPart: EditorIngestPart): VideoObject | undefined {
 	const videos = ingestPart.pieces.filter((p): p is VideoObject => (p.objectType as ObjectType) === ObjectType.Video)
-	return (
-		// Non-outro overlays first: outros share the `effects` playLayer but are
-		// never the overlay of an Intro part. Outro-typed pieces stay as a fallback
-		// because Outro parts route through this same parser by design.
-		preferFilledCopy(
-			videos.filter((video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType !== 'outro')
-		) ??
-		preferFilledCopy(
-			videos.filter((video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType === 'outro')
-		) ??
-		preferFilledCopy(videos.filter((video) => !isLayeredVideoObject(video)))
+	const nonOutroEffects = videos.filter(
+		(video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType !== 'outro'
 	)
+	const outroEffects = videos.filter(
+		(video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType === 'outro'
+	)
+	const plain = videos.filter((video) => !isLayeredVideoObject(video))
+	// Outro parts route through this same parser by design — their own cue leads.
+	// For Intro parts the outro is never the overlay, but stays as a fallback.
+	// (Same routing order as the part-type dispatch: /outro/ before /intro/.)
+	const effectsGroups = /outro/i.test(ingestPart.type ?? '')
+		? [outroEffects, nonOutroEffects]
+		: [nonOutroEffects, outroEffects]
+	for (const group of [...effectsGroups, plain]) {
+		const copy = preferFilledCopy(group)
+		if (copy) return copy
+	}
+	// Nothing resolvable — hand the parser the first candidate so it can report
+	// the missing file name against a real object.
+	return nonOutroEffects[0] ?? outroEffects[0] ?? plain[0]
 }
 
 export function parseIntro(ingestPart: EditorIngestPart): PartProps<IntroProps | InvalidProps> {
