@@ -1777,6 +1777,65 @@ const EDITORIAL_AUDIO_LOOK_LAYERS = new Set<string>([
 	CasparCGLayers.CasparCGIluPlayer,
 ])
 
+/** Numeric start of a timeline object enable (non-array enables only). */
+function timelineObjectStartMs(obj: TimelineBlueprintExt): number {
+	const enable = obj.enable
+	if (!enable || Array.isArray(enable)) return 0
+	return typeof enable.start === 'number' ? enable.start : 0
+}
+
+/**
+ * Duck one media object for the outro jingle. Objects starting at or after the
+ * cue go silent for their whole life; objects already playing keep their lead-in
+ * audio and get a volume-0 keyframe at the cue boundary (object-relative), so
+ * air audio matches the jingle handoff instead of going silent early or never.
+ */
+function duckMediaObjectAtBoundary(
+	obj: TimelineBlueprintExt,
+	absoluteObjStartMs: number,
+	outroStartMs: number,
+	setVolume: (obj: TimelineBlueprintExt, volume: number) => void
+): void {
+	if (absoluteObjStartMs >= outroStartMs) {
+		setVolume(obj, 0)
+		return
+	}
+	const content = obj.content as TSR.TimelineContentCCGMedia
+	const muteAtMs = Math.max(0, Math.floor(outroStartMs - absoluteObjStartMs))
+	// Hot-play reveal keyframes can carry volume — any scheduled after the boundary
+	// would re-raise it, and a clip that only starts playing inside the cue should
+	// be silent from its first audible frame anyway.
+	const keyframes = (obj.keyframes ?? []).map((keyframe) => {
+		const start = (keyframe.enable as { start?: number })?.start
+		const mixer = (keyframe.content as { mixer?: { volume?: number } })?.mixer
+		if (
+			typeof start === 'number' &&
+			start >= muteAtMs &&
+			mixer &&
+			typeof mixer.volume === 'number' &&
+			mixer.volume > 0
+		) {
+			return {
+				...keyframe,
+				content: { ...keyframe.content, mixer: { ...mixer, volume: 0 } },
+			}
+		}
+		return keyframe
+	})
+	obj.keyframes = [
+		...keyframes,
+		{
+			id: '',
+			enable: { start: muteAtMs },
+			content: {
+				deviceType: TSR.DeviceType.CASPARCG,
+				type: TSR.TimelineContentTypeCasparCg.MEDIA,
+				mixer: { ...(content.mixer ?? {}), volume: 0 },
+			},
+		},
+	]
+}
+
 /** Set the Caspar mixer volume on a clip/ILU MEDIA object in place. */
 function setLookClipMixerVolume(obj: TimelineBlueprintExt, volume: number): void {
 	const content = obj.content as TSR.TimelineContentCCGMedia
@@ -1786,12 +1845,18 @@ function setLookClipMixerVolume(obj: TimelineBlueprintExt, volume: number): void
 /** Hold look-clip Caspar mixer at 0 for the rest of the part (outro jingle). */
 function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[], outroStartMs: number = 0): void {
 	for (const piece of pieces) {
-		if (typeof piece.enable?.start === 'number' && piece.enable.start < outroStartMs) continue
+		const pieceStartMs = typeof piece.enable?.start === 'number' ? piece.enable.start : 0
 		for (const obj of piece.content.timelineObjects ?? []) {
 			if (!EDITORIAL_AUDIO_LOOK_LAYERS.has(String(obj.layer))) continue
 			const content = obj.content as TSR.TimelineContentCCGMedia | undefined
 			if (!content || content.type !== TSR.TimelineContentTypeCasparCg.MEDIA) continue
-			setLookClipMixerVolume(obj as TimelineBlueprintExt, 0)
+			const objStartMs = timelineObjectStartMs(obj as TimelineBlueprintExt)
+			duckMediaObjectAtBoundary(
+				obj as TimelineBlueprintExt,
+				pieceStartMs + objStartMs,
+				outroStartMs,
+				setLookClipMixerVolume
+			)
 		}
 	}
 }
@@ -1799,12 +1864,21 @@ function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[], outroStartMs:
 /** Wipe overlay SFX must not mix under `outro.mov` (PGM 210 owns the sting). */
 function mutePgmWipeOverlayAudio(pieces: IBlueprintPiece[], outroStartMs: number = 0): void {
 	for (const piece of pieces) {
-		if (typeof piece.enable?.start === 'number' && piece.enable.start < outroStartMs) continue
+		const pieceStartMs = typeof piece.enable?.start === 'number' ? piece.enable.start : 0
 		for (const obj of piece.content.timelineObjects ?? []) {
 			if (!isPgmWipeEffectsLayer(String(obj.layer))) continue
 			const content = obj.content as TSR.TimelineContentCCGMedia | undefined
 			if (!content || content.type !== TSR.TimelineContentTypeCasparCg.MEDIA) continue
-			content.mixer = { ...(content.mixer ?? {}), volume: 0 }
+			const objStartMs = timelineObjectStartMs(obj as TimelineBlueprintExt)
+			duckMediaObjectAtBoundary(
+				obj as TimelineBlueprintExt,
+				pieceStartMs + objStartMs,
+				outroStartMs,
+				(target, volume) => {
+					const targetContent = target.content as TSR.TimelineContentCCGMedia
+					targetContent.mixer = { ...(targetContent.mixer ?? {}), volume }
+				}
+			)
 		}
 	}
 }

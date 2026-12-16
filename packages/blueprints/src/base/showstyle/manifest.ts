@@ -361,7 +361,25 @@ async function ensureVmixRecordingPiece(
 	// already ends the recording (`enable.duration`) or the OFF is already in
 	// place — the stop piece shares the source layer, so the lookup above
 	// cannot tell these apart and a repeat call would stack duplicates.
-	if (durationMs === undefined) return
+	if (durationMs === undefined) {
+		// The deadline was withdrawn (e.g. ingest edit removed the part duration) —
+		// clear obsolete end instructions while preserving the recording-on
+		// instruction itself; the recording then ends on deactivation as before.
+		const staleStopIds: string[] = []
+		let staleFiniteCopyId: string | undefined
+		for (const instance of nextPieces) {
+			if (instance.piece.sourceLayerId !== (SourceLayer.VmixRecording as string)) continue
+			if (instance.piece.externalId === 'outro_vmix_recording_stop') staleStopIds.push(instance._id)
+			else if ((instance.piece.enable as { duration?: number })?.duration !== undefined)
+				staleFiniteCopyId = instance._id
+		}
+		if (staleStopIds.length) await context.removePieceInstances('next', staleStopIds)
+		if (staleFiniteCopyId) {
+			await context.removePieceInstances('next', [staleFiniteCopyId])
+			await context.insertPiece('next', createVmixRecordingPiece())
+		}
+		return
+	}
 	// Reconcile, not just presence-check: the part clock can change after arming
 	// (ingest refresh rewrites expectedDuration on the same instance), and a stale
 	// instruction would still end the recording at the old deadline.
@@ -400,20 +418,22 @@ function vmixRecordingDurationForPart(
 ): number | undefined {
 	const expectedDuration = partInstance?.part?.expectedDuration
 	if (!expectedDuration || expectedDuration <= 0) return undefined
-	return pieceInstances.some(
-		(instance) =>
-			// `Outro |` is the outro identity normalization puts on the piece —
-			// keeps the cap even when the filename no longer matches the regex.
-			instance.piece.name?.startsWith('Outro |') ||
-			(instance.piece.content?.timelineObjects ?? []).some((obj) => {
-				const file = (obj.content as { file?: unknown }).file
-				return (
-					obj.layer === (CasparCGLayers.CasparCGPgmIntroPlayer as string) &&
-					typeof file === 'string' &&
-					isOutroVideoFile(file)
-				)
-			})
-	)
+	return pieceInstances.some((instance) => {
+		// The generated piece identity is authoritative: `Outro |` / `Intro |` carry
+		// the piece-type classification. The filename regex is only a fallback for
+		// pieces that predate typed identities — an explicitly typed Intro using an
+		// outro-looking filename must not arm an outro recording stop.
+		if (instance.piece.name?.startsWith('Outro |')) return true
+		if (instance.piece.name?.startsWith('Intro |')) return false
+		return (instance.piece.content?.timelineObjects ?? []).some((obj) => {
+			const file = (obj.content as { file?: unknown }).file
+			return (
+				obj.layer === (CasparCGLayers.CasparCGPgmIntroPlayer as string) &&
+				typeof file === 'string' &&
+				isOutroVideoFile(file)
+			)
+		})
+	})
 		? expectedDuration
 		: undefined
 }
