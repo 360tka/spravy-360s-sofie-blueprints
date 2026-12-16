@@ -1,4 +1,4 @@
-import { IBlueprintPiece, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
+import { IBlueprintPiece, IBlueprintPieceInstance, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { literal } from '../../../common/util.js'
 import { PGM_FULLSCREEN_CAMERA_FILL } from '../../studio/applyConfig/mappings/casparcgLayers.js'
@@ -6,6 +6,7 @@ import { TimelineBlueprintExt } from '../../studio/customTypes.js'
 import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers, VMixLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
+import { isOutroVideoFile } from './clips.js'
 import { vmixLayerTransformFromFill } from './pgmCamera.js'
 import { getVmixCameraInput, getVmixLookFeedInput } from './visionMixer.js'
 
@@ -161,4 +162,75 @@ export function createVmixRecordingStopPiece(startMs: number): IBlueprintPiece {
 			],
 		},
 	})
+}
+
+/** True when any piece instance carries the outro identity — typed piece names
+ * authoritative, filename regex only for pre-typed pieces. Shared by the arming
+ * hooks and the ingest-sync reconciliation so classification cannot diverge. */
+export function pieceInstancesHaveOutro(pieceInstances: IBlueprintPieceInstance[]): boolean {
+	return pieceInstances.some((instance) => {
+		if (instance.piece.name?.startsWith('Outro |')) return true
+		if (instance.piece.name?.startsWith('Intro |')) return false
+		return (instance.piece.content?.timelineObjects ?? []).some((obj) => {
+			const file = (obj.content as { file?: unknown }).file
+			return (
+				obj.layer === (CasparCGLayers.CasparCGPgmIntroPlayer as string) &&
+				typeof file === 'string' &&
+				isOutroVideoFile(file)
+			)
+		})
+	})
+}
+
+/**
+ * Plan the recording-end reconciliation for one part instance, pure: which
+ * piece instances to remove and which pieces to insert so the armed instruction
+ * matches the part's current outro deadline. `undefined` means the deadline was
+ * withdrawn — obsolete end instructions are dropped while the recording-on
+ * instruction itself is preserved (the recording then ends on deactivation).
+ * Pure so both the async arming hooks and the synchronous ingest-sync hook can
+ * execute the same plan in their own idiom.
+ */
+export function planVmixRecordingDeadlineReconcile(
+	pieceInstances: IBlueprintPieceInstance[],
+	durationMs: number | undefined
+): { removeIds: string[]; insertPieces: IBlueprintPiece[] } {
+	const recordingPieces = pieceInstances.filter(
+		(instance) => instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string)
+	)
+	const removeIds: string[] = []
+	const insertPieces: IBlueprintPiece[] = []
+	if (durationMs === undefined) {
+		let staleFiniteCopyId: string | undefined
+		for (const instance of recordingPieces) {
+			if (instance.piece.externalId === 'outro_vmix_recording_stop') removeIds.push(instance._id)
+			else if ((instance.piece.enable as { duration?: number })?.duration !== undefined)
+				staleFiniteCopyId = instance._id
+		}
+		if (staleFiniteCopyId) {
+			removeIds.push(staleFiniteCopyId)
+			insertPieces.push(createVmixRecordingPiece())
+		}
+		return { removeIds, insertPieces }
+	}
+	const desiredStopStart = vmixRecordingStopStartMs(durationMs)
+	let endIsCorrect = false
+	let staleFiniteCopyId: string | undefined
+	for (const instance of recordingPieces) {
+		if (instance.piece.externalId === 'outro_vmix_recording_stop') {
+			if ((instance.piece.enable as { start?: number })?.start === desiredStopStart) endIsCorrect = true
+			else removeIds.push(instance._id)
+		} else if ((instance.piece.enable as { duration?: number })?.duration !== undefined) {
+			if ((instance.piece.enable as { duration?: number }).duration === durationMs) endIsCorrect = true
+			else staleFiniteCopyId = instance._id
+		}
+	}
+	if (staleFiniteCopyId) {
+		// The finite copy IS the recording-on instruction — replacing it re-arms both.
+		removeIds.push(staleFiniteCopyId)
+		insertPieces.push(createVmixRecordingPiece(durationMs))
+		return { removeIds, insertPieces }
+	}
+	if (!endIsCorrect) insertPieces.push(createVmixRecordingStopPiece(durationMs))
+	return { removeIds, insertPieces }
 }

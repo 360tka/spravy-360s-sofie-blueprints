@@ -6,6 +6,9 @@ import {
 	ISyncIngestUpdateToPartInstanceContext,
 } from '@sofie-automation/blueprints-integration'
 
+import { SourceLayer } from './applyconfig/layers.js'
+import { pieceInstancesHaveOutro, planVmixRecordingDeadlineReconcile } from './helpers/studioCalibration.js'
+
 /**
  * Without this hook Core leaves current/next PartInstances on the last generated
  * `autoNext` / `expectedDuration` (job-worker `syncChangesToPartInstance.ts`:
@@ -29,4 +32,25 @@ export function syncIngestUpdateToPartInstance(
 		expectedDuration: newData.part.expectedDuration ?? 0,
 	}
 	context.updatePartInstance(props)
+
+	// The clock is not the whole instruction: an armed vMix recording end keyed to
+	// the old timing must move with it — or be withdrawn when the duration is
+	// removed — even when this instance is never re-armed. Only instances already
+	// carrying recording pieces are touched; arming fresh stays with the
+	// onSetAsNext/onTake hooks. vMix is stateful, so a stale stop would still fire
+	// at the old deadline otherwise.
+	const recordingPieces = (_existingPartInstance.pieceInstances ?? []).filter(
+		(instance) => instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string)
+	)
+	if (!recordingPieces.length) return
+	const expectedDuration = newData.part.expectedDuration ?? 0
+	const durationMs =
+		expectedDuration > 0 && pieceInstancesHaveOutro(_existingPartInstance.pieceInstances ?? [])
+			? expectedDuration
+			: undefined
+	// The hook is synchronous and so are the context mutations — the pure plan
+	// executes in order with no interleaving risk.
+	const plan = planVmixRecordingDeadlineReconcile(_existingPartInstance.pieceInstances ?? [], durationMs)
+	if (plan.removeIds.length) context.removePieceInstances(...plan.removeIds)
+	for (const piece of plan.insertPieces) context.insertPieceInstance(piece)
 }
