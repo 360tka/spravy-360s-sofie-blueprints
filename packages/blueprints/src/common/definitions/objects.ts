@@ -76,6 +76,13 @@ export type VideoObjectAttributes = {
 	 * let a default-filled copy win over an editorially explicit duplicate.
 	 */
 	fileNameDefaulted?: boolean
+	/**
+	 * Original Rundown Editor layered piece type (`intro`/`bg-loop`/`wipe`/`outro`),
+	 * preserved at ingest. `intro` and `outro` share the `effects` playLayer but are
+	 * editorially distinct pieces on different Caspar layers — dedupe must never
+	 * collapse them into each other.
+	 */
+	videoPieceType?: string
 }
 export interface GraphicObjectBase extends Omit<BaseObject, 'attributes'> {
 	objectType: ObjectType.Graphic | ObjectType.SteppedGraphic

@@ -24,7 +24,15 @@ function preferFilledCopy(videos: VideoObject[]): VideoObject | undefined {
 export function findIntroOverlayVideo(ingestPart: EditorIngestPart): VideoObject | undefined {
 	const videos = ingestPart.pieces.filter((p): p is VideoObject => (p.objectType as ObjectType) === ObjectType.Video)
 	return (
-		preferFilledCopy(videos.filter(isEffectsOverlayVideo)) ??
+		// Non-outro overlays first: outros share the `effects` playLayer but are
+		// never the overlay of an Intro part. Outro-typed pieces stay as a fallback
+		// because Outro parts route through this same parser by design.
+		preferFilledCopy(
+			videos.filter((video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType !== 'outro')
+		) ??
+		preferFilledCopy(
+			videos.filter((video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType === 'outro')
+		) ??
 		preferFilledCopy(videos.filter((video) => !isLayeredVideoObject(video)))
 	)
 }

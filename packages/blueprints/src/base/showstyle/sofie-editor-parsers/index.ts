@@ -187,6 +187,7 @@ export function normalizeEditorIngestPart(
 				playLayer,
 				// Provenance for duplicate resolution: a default-filled blank copy must never
 				// win over an editorially filled duplicate, even when both end up with a fileName.
+				videoPieceType: layeredType,
 				...(fileName && !hasExplicitFileName ? { fileNameDefaulted: true } : {}),
 				...(playLayer === 'background' && piece.attributes.loop === undefined ? { loop: true } : {}),
 			}

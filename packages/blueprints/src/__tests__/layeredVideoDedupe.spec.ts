@@ -110,6 +110,34 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		expect(wipePieces[0].externalId).toBe('cloned-explicit')
 	})
 
+	it('keeps an intro overlay and an outro at the same start time — distinct piece types are not duplicates', () => {
+		// Both normalize onto the `effects` playLayer but are editorially distinct
+		// pieces; copy-bug dedupe must never merge them. (They share one Caspar
+		// layer physically, so simultaneous scheduling is still editorial nonsense
+		// — but the blueprint must not silently drop one while its input-object
+		// consumers still see it.)
+		const intro = effectsObject('intro-overlay', 'assets/intro_michal')
+		intro.attributes.videoPieceType = 'intro'
+		const outro = effectsObject('outro-clip', 'assets/outro')
+		outro.attributes.videoPieceType = 'outro'
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [intro, outro])
+
+		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))).toHaveLength(2)
+	})
+
+	it('still collapses same-type copies when the piece type is preserved', () => {
+		const seeded = effectsObject('seeded-blank', 'assets/outro')
+		seeded.attributes.videoPieceType = 'outro'
+		seeded.attributes.fileNameDefaulted = true
+		const clone = effectsObject('clone-filled', 'assets/outro_custom')
+		clone.attributes.videoPieceType = 'outro'
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [seeded, clone])
+
+		const outroPieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))
+		expect(outroPieces).toHaveLength(1)
+		expect(outroPieces[0].name).toContain('outro_custom')
+	})
+
 	it('keeps sequential clips on the same layer at different times', () => {
 		const first = effectsObject('early', 'assets/intro_michal.mov')
 		const late = { ...effectsObject('late', 'assets/outro.mov'), objectTime: 20000 }

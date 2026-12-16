@@ -548,10 +548,13 @@ export function parseLayeredVideosFromObjects(
 	for (const object of videos) {
 		const playLayer = getVideoPlayLayer(object)
 		if (!playLayer) continue
-		// Group by playLayer AND start time — sequential clips on the same layer
-		// (e.g. two effects overlays at different times) are legitimate and survive;
-		// only simultaneous copies can never both play.
-		const key = `${playLayer}|${object.objectTime ?? 0}`
+		// Group by playLayer, piece type AND start time — sequential clips on the
+		// same layer (e.g. two effects overlays at different times) are legitimate
+		// and survive, and so do editorially distinct pieces sharing the layer
+		// (an intro overlay and an outro both map to `effects` but play on
+		// different Caspar layers); only simultaneous copies of one cue can
+		// never both play.
+		const key = `${playLayer}|${object.attributes.videoPieceType ?? ''}|${object.objectTime ?? 0}`
 		const existing = deduped.get(key)
 		if (!existing) {
 			deduped.set(key, object)
