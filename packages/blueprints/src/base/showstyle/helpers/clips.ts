@@ -540,6 +540,24 @@ export function hasEditorialLayeredFileName(object: VideoObject): boolean {
 }
 
 /**
+ * Effective piece type for the dedupe key. Ingest-normalized objects carry
+ * `videoPieceType`, but objects normalized by older blueprint versions (kept in
+ * Core's ingest data and regenerated after a blueprint update) and plain videos
+ * promoted onto the effects layer by the intro parser do not. For those, derive
+ * intro/outro from the filename so a legacy intro overlay and outro at the same
+ * start time are not collapsed into each other; anything else shares the empty
+ * type bucket exactly as before.
+ */
+function effectiveVideoPieceType(object: VideoObject, playLayer: VideoPlayLayer): string {
+	const pieceType = object.attributes?.videoPieceType
+	if (typeof pieceType === 'string' && pieceType) return pieceType
+	if (playLayer === 'effects') {
+		return isOutroVideoFile(resolveVideoFileName(object) ?? object.clipName) ? 'outro' : 'intro'
+	}
+	return ''
+}
+
+/**
  * Dedupe survivor ranking: an editorially explicit copy beats a copy that ingest
  * default-filled, and any playable copy beats a blank one — a blank first copy
  * must never shadow a playable duplicate, or generation discards it and the
@@ -581,7 +599,7 @@ export function parseLayeredVideosFromObjects(
 		// (an intro overlay and an outro both map to `effects` but play on
 		// different Caspar layers); only simultaneous copies of one cue can
 		// never both play.
-		const key = `${playLayer}|${object.attributes.videoPieceType ?? ''}|${object.objectTime ?? 0}`
+		const key = `${playLayer}|${effectiveVideoPieceType(object, playLayer)}|${object.objectTime ?? 0}`
 		const existing = deduped.get(key)
 		if (!existing) {
 			deduped.set(key, object)

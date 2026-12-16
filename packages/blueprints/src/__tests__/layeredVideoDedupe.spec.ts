@@ -158,6 +158,17 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		expect(introPieces[0].name).toContain('intro_michal')
 	})
 
+	it('keeps legacy untyped intro and outro objects separate, deriving type from filename', () => {
+		// Objects normalized before videoPieceType existed (kept in Core ingest data
+		// and regenerated after a blueprint update) must not collapse into each other.
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+			effectsObject('legacy-intro', 'assets/intro_michal'),
+			effectsObject('legacy-outro', 'assets/outro'),
+		])
+
+		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))).toHaveLength(2)
+	})
+
 	it('keeps sequential clips on the same layer at different times', () => {
 		const first = effectsObject('early', 'assets/intro_michal.mov')
 		const late = { ...effectsObject('late', 'assets/outro.mov'), objectTime: 20000 }
