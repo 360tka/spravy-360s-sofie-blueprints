@@ -39,6 +39,12 @@ export function syncIngestUpdateToPartInstance(
 	// carrying recording pieces are touched; arming fresh stays with the
 	// onSetAsNext/onTake hooks. vMix is stateful, so a stale stop would still fire
 	// at the old deadline otherwise.
+	// A previous instance is history: its recording pieces either already fired or
+	// left the timeline with the part, and editing either way can only rewrite the
+	// past — including reactivating a completed recording. Reconciliation belongs
+	// to the live and upcoming parts only.
+	if (_playoutStatus === 'previous') return
+
 	const recordingPieces = (_existingPartInstance.pieceInstances ?? []).filter(
 		(instance) => instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string)
 	)
@@ -50,7 +56,9 @@ export function syncIngestUpdateToPartInstance(
 	// two with a gap) or shuffle an already-spent OFF. Restarting is a playout
 	// decision, never an ingest edit.
 	if (_playoutStatus === 'current') {
-		const startedPlayback = _existingPartInstance.partInstance.timings?.reportedStartedPlayback
+		const startedPlayback =
+			_existingPartInstance.partInstance.timings?.reportedStartedPlayback ??
+			_existingPartInstance.partInstance.timings?.plannedStartedPlayback
 		if (typeof startedPlayback === 'number' && startedPlayback > 0) {
 			const elapsedMs = Date.now() - startedPlayback
 			const armedDeadlines = recordingPieces.flatMap((instance) => {

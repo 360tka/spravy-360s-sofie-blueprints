@@ -572,7 +572,10 @@ function effectiveVideoPieceType(object: VideoObject, playLayer: VideoPlayLayer)
 	if (playLayer === 'effects') {
 		return isOutroVideoFile(resolveVideoFileName(object) ?? object.clipName) ? 'outro' : 'intro'
 	}
-	return ''
+	// Non-effects layers need a canonical fallback too: an untyped copy and a copy
+	// explicitly typed with the layer name are the same cue — distinct keys would
+	// let both survive and fight over an exclusive Caspar layer.
+	return playLayer
 }
 
 /**

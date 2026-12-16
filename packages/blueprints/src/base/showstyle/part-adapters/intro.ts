@@ -8,6 +8,7 @@ import { createIntroBackgroundMusicMutePiece } from '../helpers/backgroundMusic.
 import {
 	dedupeLayeredVideoObjects,
 	getVideoPlayLayer,
+	isOutroVideoObject,
 	parseClipsFromObjects,
 	parseLayeredVideosFromObjects,
 	resolveVideoFileName,
@@ -54,17 +55,37 @@ export function generateIntroPart(
 	// side already) — the clock must cover the effective cue, so derive from the
 	// latest-finishing playable effects clip, not just the parser-selected one.
 	const clipDerivedDurationMs = (() => {
-		const candidateEnds: number[] = []
-		if (part.payload.clipProps.duration && part.payload.clipProps.duration > 0) {
-			candidateEnds.push((part.payload.clipProps.objectTimeMs ?? 0) + part.payload.clipProps.duration)
-		}
 		// Only cues that actually generate a piece may shape the clock: the same
 		// deduplicated survivor selection the parser uses, and a resolvable file —
-		// a discarded placeholder's duration must not hold the part open.
+		// a discarded placeholder's duration must not hold the part open. Cues
+		// sharing a start time fight over one player, and the Outro wins that
+		// picture — a same-start loser never airs, so its length must not hold
+		// the part open either. (Same-type same-start copies are already deduped,
+		// so a start group holds at most one intro and one outro.) The parser-
+		// selected overlay needs no separate candidate: it is one of these
+		// survivors and follows the same precedence.
+		const playableByStart = new Map<number, { outro: number[]; intro: number[] }>()
 		for (const object of dedupeLayeredVideoObjects(part.objects)) {
 			if (getVideoPlayLayer(object) !== 'effects' || !resolveVideoFileName(object)) continue
 			const duration = typeof object.duration === 'number' ? object.duration : 0
-			if (duration > 0) candidateEnds.push((object.objectTime ?? 0) + duration)
+			if (duration <= 0) continue
+			const start = object.objectTime ?? 0
+			const group = playableByStart.get(start) ?? { outro: [], intro: [] }
+			const typeBucket = isOutroVideoObject(object, resolveVideoFileName(object)) ? group.outro : group.intro
+			typeBucket.push(start + duration)
+			playableByStart.set(start, group)
+		}
+		// An outro holds its last frame on the shared player beyond its own end —
+		// once it starts, no later-starting intro can ever win the picture, so a
+		// hidden intro must not extend the clock either.
+		const outroStarts = [...playableByStart.entries()]
+			.filter(([, group]) => group.outro.length)
+			.map(([start]) => start)
+		const firstOutroStart = outroStarts.length ? Math.min(...outroStarts) : Number.POSITIVE_INFINITY
+		const candidateEnds: number[] = []
+		for (const [start, group] of playableByStart) {
+			if (group.outro.length) candidateEnds.push(...group.outro)
+			else if (start < firstOutroStart) candidateEnds.push(...group.intro)
 		}
 		return candidateEnds.length ? Math.max(...candidateEnds) : undefined
 	})()
