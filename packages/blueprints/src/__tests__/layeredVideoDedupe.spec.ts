@@ -167,7 +167,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 			objectType: 'wipe',
 			objectTime: 0,
 			duration: 2.5,
-			attributes: { fileName: 'wipes/wipe' },
+			attributes: { fileName: 'wipes/wipe_sjv' },
 		})
 		// Copy-bug shape: every piece duplicated, blank preset-seeded copy first —
 		// the seeded wipe loses its editorial fileName, the clone keeps it.
@@ -190,5 +190,13 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		const wipePieces = result.pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
 		expect(wipePieces).toHaveLength(1)
 		expect(wipePieces[0].pieceType).toBe(IBlueprintPieceType.InTransition)
+		// Provenance flow end-to-end: the seeded copy was blanked above and ingest
+		// default-fills it — the editorially explicit themed clone must survive.
+		// (The transition rewrite replaces the piece name with the route label, so
+		// assert on the overlay media file inside the timeline.)
+		const mediaFiles = (wipePieces[0].content.timelineObjects ?? []).map((obj) =>
+			'file' in obj.content ? String(obj.content.file) : ''
+		)
+		expect(mediaFiles.some((file) => file.includes('wipe_sjv'))).toBe(true)
 	})
 })

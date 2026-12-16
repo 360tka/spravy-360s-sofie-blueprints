@@ -420,6 +420,19 @@ export function findWipeVideoObject(objects: SomeObject[]): VideoObject | undefi
 	return atTransition.find((object) => hasEditorialLayeredFileName(object)) ?? atTransition[0]
 }
 
+/**
+ * The generated piece belonging to the selected wipe object — matched by externalId,
+ * not array order: with multiple time-offset wipes the first PgmWipe piece can belong
+ * to a later wipe, and transforming it would detach the overlay the timing was resolved from.
+ */
+function findWipePieceForObject(pieces: IBlueprintPiece[], wipe: VideoObject | undefined): IBlueprintPiece | undefined {
+	const wipePieces = pieces.filter((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+	if (wipe) {
+		return wipePieces.find((piece) => piece.externalId === wipe.id) ?? wipePieces[0]
+	}
+	return wipePieces[0]
+}
+
 /** Map a slot-A layer id onto `slot` via {@link LOOK_A_TO_B} (identity for A). */
 function remapLayerId(layer: string, slot: LookSlot): string {
 	if (slot === 'A') return layer
@@ -1443,7 +1456,7 @@ export function finalizeHypercomposedPart(
 		stripVmixDoubleBoxLoopClears(pieces)
 		normalizeVmixLookComposeObjects(pieces)
 	} else if (!alreadyRouted) {
-		const wipePiece = pieces.find((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+		const wipePiece = findWipePieceForObject(pieces, wipe)
 		if (wipePiece && wipeFile) {
 			attachRouteToWipePiece(
 				context,
@@ -1535,9 +1548,7 @@ function attachVmixTake(
 	// `{2: feed}` object that would drop the camera when a take lacks one.
 	const label = `vMix ${transition.effect} → ${input}`
 
-	const wipePiece = wipeFile
-		? pieces.find((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
-		: undefined
+	const wipePiece = wipeFile ? findWipePieceForObject(pieces, wipe) : undefined
 	if (wipeFile) {
 		const mutes = (wipePiece?.content.timelineObjects ?? []).filter(
 			(obj) => String(obj.layer) === (SisyfosLayers.ForceMute as string)
