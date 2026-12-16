@@ -338,7 +338,10 @@ async function ensureCountupHoldPiece(
  * being taken) and `onSetAsNext` (the part being armed while next).
  */
 async function ensureVmixRecordingPiece(
-	context: Pick<IOnSetAsNextContext, 'getPieceInstances' | 'insertPiece' | 'removePieceInstances'>,
+	context: Pick<
+		IOnSetAsNextContext,
+		'getPieceInstances' | 'insertPiece' | 'removePieceInstances' | 'updatePieceInstance'
+	>,
 	nextPartInstance: IBlueprintPartInstance | undefined
 ): Promise<void> {
 	const nextPieces = await context.getPieceInstances('next')
@@ -369,6 +372,7 @@ async function ensureVmixRecordingPiece(
 	// instruction would still end the recording at the old deadline.
 	const plan = planVmixRecordingDeadlineReconcile(nextPieces, durationMs)
 	if (plan.removeIds.length) await context.removePieceInstances('next', plan.removeIds)
+	for (const update of plan.updatePieces) await context.updatePieceInstance(update.id, { enable: update.enable })
 	for (const piece of plan.insertPieces) await context.insertPiece('next', piece)
 }
 

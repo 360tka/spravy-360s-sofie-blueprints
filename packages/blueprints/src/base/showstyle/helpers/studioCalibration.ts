@@ -184,53 +184,74 @@ export function pieceInstancesHaveOutro(pieceInstances: IBlueprintPieceInstance[
 
 /**
  * Plan the recording-end reconciliation for one part instance, pure: which
- * piece instances to remove and which pieces to insert so the armed instruction
- * matches the part's current outro deadline. `undefined` means the deadline was
- * withdrawn — obsolete end instructions are dropped while the recording-on
- * instruction itself is preserved (the recording then ends on deactivation).
- * Pure so both the async arming hooks and the synchronous ingest-sync hook can
- * execute the same plan in their own idiom.
+ * piece instances to remove, update in place, or insert so the armed instruction
+ * matches the part's current outro deadline. Corrections are in-place `enable`
+ * updates wherever possible — never remove-and-reinsert — because vMix is
+ * stateful: replacing the recording-on copy of a part whose stop already fired
+ * would start a *new* recording and split what should be one file. Withdrawal
+ * (`undefined`) strips the deadline in place and drops the one-shot OFF pieces,
+ * preserving the recording-on instruction itself. Pure so both the async arming
+ * hooks and the synchronous ingest-sync hook can execute the same plan.
  */
 export function planVmixRecordingDeadlineReconcile(
 	pieceInstances: IBlueprintPieceInstance[],
 	durationMs: number | undefined
-): { removeIds: string[]; insertPieces: IBlueprintPiece[] } {
+): {
+	removeIds: string[]
+	updatePieces: { id: string; enable: IBlueprintPiece['enable'] }[]
+	insertPieces: IBlueprintPiece[]
+} {
 	const recordingPieces = pieceInstances.filter(
 		(instance) => instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string)
 	)
+	const stops = recordingPieces.filter((instance) => instance.piece.externalId === 'outro_vmix_recording_stop')
+	const copies = recordingPieces.filter((instance) => instance.piece.externalId !== 'outro_vmix_recording_stop')
 	const removeIds: string[] = []
+	const updatePieces: { id: string; enable: IBlueprintPiece['enable'] }[] = []
 	const insertPieces: IBlueprintPiece[] = []
+
 	if (durationMs === undefined) {
-		let staleFiniteCopyId: string | undefined
-		for (const instance of recordingPieces) {
-			if (instance.piece.externalId === 'outro_vmix_recording_stop') removeIds.push(instance._id)
-			else if ((instance.piece.enable as { duration?: number })?.duration !== undefined)
-				staleFiniteCopyId = instance._id
+		// Withdrawal: one-shot OFF pieces are now meaningless — they would end a
+		// recording that should run until deactivation.
+		removeIds.push(...stops.map((instance) => instance._id))
+		for (const copy of copies) {
+			const enable = copy.piece.enable as { start?: number; duration?: number }
+			if (enable?.duration === undefined) continue
+			const { duration: _dropped, ...rest } = enable
+			updatePieces.push({ id: copy._id, enable: { start: 0, ...rest } })
 		}
-		if (staleFiniteCopyId) {
-			removeIds.push(staleFiniteCopyId)
-			insertPieces.push(createVmixRecordingPiece())
-		}
-		return { removeIds, insertPieces }
+		return { removeIds, updatePieces, insertPieces }
 	}
+
 	const desiredStopStart = vmixRecordingStopStartMs(durationMs)
 	let endIsCorrect = false
-	let staleFiniteCopyId: string | undefined
-	for (const instance of recordingPieces) {
-		if (instance.piece.externalId === 'outro_vmix_recording_stop') {
-			if ((instance.piece.enable as { start?: number })?.start === desiredStopStart) endIsCorrect = true
-			else removeIds.push(instance._id)
-		} else if ((instance.piece.enable as { duration?: number })?.duration !== undefined) {
-			if ((instance.piece.enable as { duration?: number }).duration === durationMs) endIsCorrect = true
-			else staleFiniteCopyId = instance._id
-		}
+	const staleStopIds: string[] = []
+	let staleCopy: IBlueprintPieceInstance | undefined
+	for (const stop of stops) {
+		if ((stop.piece.enable as { start?: number })?.start === desiredStopStart) endIsCorrect = true
+		else staleStopIds.push(stop._id)
 	}
-	if (staleFiniteCopyId) {
-		// The finite copy IS the recording-on instruction — replacing it re-arms both.
-		removeIds.push(staleFiniteCopyId)
-		insertPieces.push(createVmixRecordingPiece(durationMs))
-		return { removeIds, insertPieces }
+	for (const copy of copies) {
+		const enable = copy.piece.enable as { duration?: number } | undefined
+		if (enable?.duration === undefined) continue
+		if (enable.duration === durationMs) endIsCorrect = true
+		else if (!staleCopy) staleCopy = copy
 	}
+	// Correct the first stale stop in place; duplicates are removed outright.
+	if (staleStopIds.length) {
+		updatePieces.push({ id: staleStopIds[0], enable: { start: desiredStopStart } })
+		removeIds.push(...staleStopIds.slice(1))
+		endIsCorrect = true
+	}
+	if (staleCopy) {
+		updatePieces.push({
+			id: staleCopy._id,
+			enable: { ...(staleCopy.piece.enable as object), duration: durationMs } as IBlueprintPiece['enable'],
+		})
+		endIsCorrect = true
+	}
+	// Only an OFF one-shot is ever inserted here — safe even on a part currently
+	// on air. Inserting recording-ON stays with the arming hooks exclusively.
 	if (!endIsCorrect) insertPieces.push(createVmixRecordingStopPiece(durationMs))
-	return { removeIds, insertPieces }
+	return { removeIds, updatePieces, insertPieces }
 }

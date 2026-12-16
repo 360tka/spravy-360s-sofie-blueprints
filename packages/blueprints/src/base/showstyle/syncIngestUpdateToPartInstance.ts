@@ -31,7 +31,7 @@ export function syncIngestUpdateToPartInstance(
 		// timed auto-take behavior for an updated current/next PartInstance.
 		expectedDuration: newData.part.expectedDuration ?? 0,
 	}
-	context.updatePartInstance(props)
+	const updatedPartInstance = context.updatePartInstance(props)
 
 	// The clock is not the whole instruction: an armed vMix recording end keyed to
 	// the old timing must move with it — or be withdrawn when the duration is
@@ -43,7 +43,10 @@ export function syncIngestUpdateToPartInstance(
 		(instance) => instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string)
 	)
 	if (!recordingPieces.length) return
-	const expectedDuration = newData.part.expectedDuration ?? 0
+	// Use the duration Core actually accepted — updatePartInstance clamps the
+	// request for parts already on air, and the recording deadline must match the
+	// clock the part will really follow.
+	const expectedDuration = updatedPartInstance.part?.expectedDuration ?? 0
 	const durationMs =
 		expectedDuration > 0 && pieceInstancesHaveOutro(_existingPartInstance.pieceInstances ?? [])
 			? expectedDuration
@@ -52,5 +55,6 @@ export function syncIngestUpdateToPartInstance(
 	// executes in order with no interleaving risk.
 	const plan = planVmixRecordingDeadlineReconcile(_existingPartInstance.pieceInstances ?? [], durationMs)
 	if (plan.removeIds.length) context.removePieceInstances(...plan.removeIds)
+	for (const update of plan.updatePieces) context.updatePieceInstance(update.id, { enable: update.enable })
 	for (const piece of plan.insertPieces) context.insertPieceInstance(piece)
 }

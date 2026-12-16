@@ -697,7 +697,12 @@ export function parseLayeredVideosFromObjects(
 						id: '',
 						enable: { start: 0 },
 						layer: casparLayer,
-						priority: 1,
+						// Intro and outro share the effects player at the same priority —
+						// if they ever overlap in time the winner would be ordering luck.
+						// Audio ducking, the bed end and recording arming already follow
+						// the outro, so the outro must win the picture too: one effective
+						// cue for every consumer instead of a per-consumer split.
+						priority: playLayer === 'effects' && isOutroVideoObject(object, fileName) ? 2 : 1,
 						content: {
 							deviceType: TSR.DeviceType.CASPARCG,
 							type: TSR.TimelineContentTypeCasparCg.MEDIA,
