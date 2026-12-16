@@ -2,7 +2,7 @@ import { EditorIngestPart } from '../../../code-copy/rundown-editor/index.js'
 import { ObjectType, SomeObject, VideoObject } from '../../../common/definitions/objects.js'
 import { t } from '../../../common/util.js'
 import { IntroProps, InvalidProps, PartProps, PartType } from '../definitions/index.js'
-import { isLayeredVideoObject, parseClipEditorProps } from '../helpers/clips.js'
+import { hasEditorialLayeredFileName, isLayeredVideoObject, parseClipEditorProps } from '../helpers/clips.js'
 import { parseBaseProps } from './base.js'
 import { createInvalidProps } from './invalid.js'
 
@@ -18,7 +18,14 @@ function isEffectsOverlayVideo(piece: VideoObject): boolean {
  */
 function preferFilledCopy(videos: VideoObject[]): VideoObject | undefined {
 	// Copied preset parts can carry a blank seeded duplicate before the filled copy.
-	return videos.find((video) => parseClipEditorProps(video) !== undefined) ?? videos[0]
+	// Editorial copies first on the same provenance rule as the layered dedupe — a
+	// blank outro copy default-filled by ingest still resolves, so resolution order
+	// alone would feed the seeded copy's timing into the part.
+	return (
+		videos.find((video) => hasEditorialLayeredFileName(video) && parseClipEditorProps(video) !== undefined) ??
+		videos.find((video) => parseClipEditorProps(video) !== undefined) ??
+		videos[0]
+	)
 }
 
 export function findIntroOverlayVideo(ingestPart: EditorIngestPart): VideoObject | undefined {

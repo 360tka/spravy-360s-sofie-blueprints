@@ -455,11 +455,11 @@ function layeredVideoCasparLayer(playLayer: VideoPlayLayer): CasparCGLayers {
 	return CasparCGLayers.CasparCGClipPlayer1
 }
 
-function layeredVideoLifespan(playLayer: VideoPlayLayer, fileName?: string): PieceLifespan {
+function layeredVideoLifespan(playLayer: VideoPlayLayer, object: VideoObject, fileName?: string): PieceLifespan {
 	// Overlay intros are within the part; bg-loop sticks so operators can see/control it across takes.
 	// Wipes are within-part (fire on take into the story).
 	// Outro jingle freezes on its last frame for the rest of the rundown (no bed restart flash).
-	if (playLayer === 'effects' && isOutroVideoFile(fileName)) return PieceLifespan.OutOnRundownEnd
+	if (playLayer === 'effects' && isOutroVideoObject(object, fileName)) return PieceLifespan.OutOnRundownEnd
 	if (playLayer === 'effects' || playLayer === 'wipe') return PieceLifespan.WithinPart
 	return PieceLifespan.OutOnRundownEnd
 }
@@ -499,12 +499,24 @@ export function isOutroVideoFile(fileName: string | undefined): boolean {
 	return /(^|\/)outro(\.|$)/i.test((fileName || '').replace(/\\/g, '/'))
 }
 
+/**
+ * True when this object is the outro. The Rundown Editor piece type survives ingest
+ * and wins when present — a custom-named outro is still an outro even though the
+ * filename does not match. Filename detection remains as the legacy fallback for
+ * objects that never carried a type.
+ */
+export function isOutroVideoObject(object: VideoObject, fileName?: string): boolean {
+	const pieceType = object.attributes?.videoPieceType
+	if (typeof pieceType === 'string' && pieceType) return pieceType === 'outro'
+	return isOutroVideoFile(fileName ?? resolveVideoFileName(object) ?? object.clipName)
+}
+
 /** The `assets/outro` effects video in this part, when present. */
 export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undefined {
 	return objects.find((obj): obj is VideoObject => {
 		if (obj.objectType !== ObjectType.Video) return false
 		if (getVideoPlayLayer(obj) !== 'effects') return false
-		return isOutroVideoFile(resolveVideoFileName(obj) ?? obj.clipName)
+		return isOutroVideoObject(obj)
 	})
 }
 
@@ -588,7 +600,7 @@ export function parseLayeredVideosFromObjects(
 
 		const displayName =
 			playLayer === 'effects'
-				? `${isOutroVideoFile(fileName) ? 'Outro' : 'Intro'} | ${fileName}`
+				? `${isOutroVideoObject(object, fileName) ? 'Outro' : 'Intro'} | ${fileName}`
 				: playLayer === 'wipe'
 					? `Wipe${transitionLabel ? ` · ${transitionLabel}` : ''} | ${fileName}`
 					: `BG loop | ${fileName}`
@@ -598,7 +610,7 @@ export function parseLayeredVideosFromObjects(
 		// Always resolve wipe duration through resolveWipeDurationMs so themed caps apply even
 		// when RE/ingest supplies a positive duration (e.g. 2500 on wipe_sport).
 		const enableDuration =
-			playLayer === 'effects' && isOutroVideoFile(fileName)
+			playLayer === 'effects' && isOutroVideoObject(object, fileName)
 				? undefined
 				: playLayer === 'wipe'
 					? resolveWipeDurationMs(object.duration > 0 ? object.duration : undefined, fileName)
@@ -622,7 +634,7 @@ export function parseLayeredVideosFromObjects(
 							file: toCasparPlayPath(fileName),
 							...(loop ? { loop: true } : {}),
 							// Outro: hold last frame after the jingle ends (piece OutOnRundownEnd).
-							...(playLayer === 'effects' && isOutroVideoFile(fileName) ? { loop: false } : {}),
+							...(playLayer === 'effects' && isOutroVideoObject(object, fileName) ? { loop: false } : {}),
 							// Force PLAY even when Package Manager has not verified the file yet.
 							...(playLayer === 'effects' ? { mixer: { volume: 1 } } : {}),
 						},
@@ -650,7 +662,7 @@ export function parseLayeredVideosFromObjects(
 				},
 				externalId: object.id,
 				name: displayName,
-				lifespan: layeredVideoLifespan(playLayer, fileName),
+				lifespan: layeredVideoLifespan(playLayer, object, fileName),
 				sourceLayerId: sourceLayer,
 				outputLayerId: getOutputLayerForSourceLayer(sourceLayer),
 				// InTransition: Sofie ignores this piece's preroll when computing part

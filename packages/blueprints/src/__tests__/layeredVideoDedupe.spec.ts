@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { IBlueprintPieceType } from '@sofie-automation/blueprints-integration'
+import { IBlueprintPieceType, PieceLifespan } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { CameraProps, PartProps } from '../base/showstyle/definitions/index.js'
@@ -136,6 +136,11 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		const outroPieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))
 		expect(outroPieces).toHaveLength(1)
 		expect(outroPieces[0].name).toContain('outro_custom')
+		// A custom-named outro is still an outro: frozen last frame for the rest of
+		// the rundown, no finite piece duration.
+		expect(outroPieces[0].name).toMatch(/^Outro \|/)
+		expect(outroPieces[0].lifespan).toBe(PieceLifespan.OutOnRundownEnd)
+		expect((outroPieces[0].enable as { duration?: number }).duration).toBeUndefined()
 	})
 
 	it('keeps sequential clips on the same layer at different times', () => {
