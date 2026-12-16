@@ -186,6 +186,19 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))).toHaveLength(1)
 	})
 
+	it('drops later-offset wipes entirely in hypercomposed studios — no mute without an effect', () => {
+		// vMix owns transitions; only the earliest wipe becomes the part-start Take.
+		// A later wipe can never play a visual effect, so it must not emit the
+		// ForceMute audio objects that would duck playback/host audio mid-part.
+		const early = wipeObject('early-wipe', 'wipes/wipe_sjv')
+		const late = { ...wipeObject('late-wipe', 'wipes/wipe_sport'), objectTime: 20000 }
+		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [late, early])
+
+		const wipePieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
+		expect(wipePieces).toHaveLength(1)
+		expect(wipePieces[0].name).toContain('wipe_sjv')
+	})
+
 	it('findWipeVideoObject prefers the copy with an explicit fileName', () => {
 		const wipe = findWipeVideoObject([
 			wipeObject('seeded-blank'),

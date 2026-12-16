@@ -26,6 +26,7 @@ import {
 	applyCrossSlotWipeAirCutBias,
 	DEFAULT_WIPE_DURATION_MS,
 	DEFAULT_WIPE_PREROLL_MS,
+	findOutroVideoObject,
 	getVideoPlayLayer,
 	hasEditorialLayeredFileName,
 	isPgmWipeEffectsLayer,
@@ -1489,8 +1490,11 @@ export function finalizeHypercomposedPart(
 
 	if (partHasOutroOverlay(objects)) {
 		// Outro.mov owns the soundtrack — duck look-clip audio and wipe SFX that would ride PGM.
-		muteLookClipAudioForRestOfPart(pieces)
-		mutePgmWipeOverlayAudio(pieces)
+		// The duck applies from the outro cue's scheduled start: pieces that begin
+		// before it keep their audio instead of going silent for the whole part.
+		const outroStartMs = findOutroVideoObject(objects)?.objectTime ?? 0
+		muteLookClipAudioForRestOfPart(pieces, outroStartMs)
+		mutePgmWipeOverlayAudio(pieces, outroStartMs)
 	}
 
 	// Wiped Takes: reserve full sting postroll so the next Take's keepalive can hold
@@ -1773,8 +1777,9 @@ function setLookClipMixerVolume(obj: TimelineBlueprintExt, volume: number): void
 }
 
 /** Hold look-clip Caspar mixer at 0 for the rest of the part (outro jingle). */
-function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[]): void {
+function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[], outroStartMs: number = 0): void {
 	for (const piece of pieces) {
+		if (typeof piece.enable?.start === 'number' && piece.enable.start < outroStartMs) continue
 		for (const obj of piece.content.timelineObjects ?? []) {
 			if (!EDITORIAL_AUDIO_LOOK_LAYERS.has(String(obj.layer))) continue
 			const content = obj.content as TSR.TimelineContentCCGMedia | undefined
@@ -1785,8 +1790,9 @@ function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[]): void {
 }
 
 /** Wipe overlay SFX must not mix under `outro.mov` (PGM 210 owns the sting). */
-function mutePgmWipeOverlayAudio(pieces: IBlueprintPiece[]): void {
+function mutePgmWipeOverlayAudio(pieces: IBlueprintPiece[], outroStartMs: number = 0): void {
 	for (const piece of pieces) {
+		if (typeof piece.enable?.start === 'number' && piece.enable.start < outroStartMs) continue
 		for (const obj of piece.content.timelineObjects ?? []) {
 			if (!isPgmWipeEffectsLayer(String(obj.layer))) continue
 			const content = obj.content as TSR.TimelineContentCCGMedia | undefined

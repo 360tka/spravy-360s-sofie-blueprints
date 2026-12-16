@@ -608,9 +608,28 @@ export function parseLayeredVideosFromObjects(
 		}
 	}
 
+	// In hypercomposed studios vMix owns every transition: only the earliest wipe
+	// becomes the part-start Take (see finalizeHypercomposedPart). Later-offset
+	// wipes can never play a visual effect there — emitting them as mute-only
+	// pieces would duck playback/host audio with no accompanying stinger and
+	// needlessly crowd the exclusive pgm_wipe layer, so they generate nothing.
+	const hypercomposed = Boolean(config.casparcg.hypercomposed)
+	const earliestWipeTime = hypercomposed
+		? Math.min(
+				...[...deduped.values()]
+					.filter((object) => getVideoPlayLayer(object) === 'wipe')
+					.map((object) => object.objectTime ?? 0),
+				Number.POSITIVE_INFINITY
+			)
+		: Number.POSITIVE_INFINITY
+
 	return [...deduped.values()].flatMap((object) => {
 		const playLayer = getVideoPlayLayer(object)
 		if (!playLayer) {
+			return []
+		}
+
+		if (hypercomposed && playLayer === 'wipe' && (object.objectTime ?? 0) !== earliestWipeTime) {
 			return []
 		}
 

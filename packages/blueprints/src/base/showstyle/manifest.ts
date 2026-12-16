@@ -362,12 +362,31 @@ async function ensureVmixRecordingPiece(
 	// place — the stop piece shares the source layer, so the lookup above
 	// cannot tell these apart and a repeat call would stack duplicates.
 	if (durationMs === undefined) return
-	const alreadyEnds = nextPieces.some(
-		(instance) =>
-			instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string) &&
-			(instance.piece.externalId === 'outro_vmix_recording_stop' || instance.piece.enable?.duration !== undefined)
-	)
-	if (!alreadyEnds) await context.insertPiece('next', createVmixRecordingStopPiece(durationMs))
+	// Reconcile, not just presence-check: the part clock can change after arming
+	// (ingest refresh rewrites expectedDuration on the same instance), and a stale
+	// instruction would still end the recording at the old deadline.
+	const desiredStopStart = Math.max(0, durationMs - 40)
+	let endIsCorrect = false
+	const staleStopIds: string[] = []
+	let staleFiniteCopyId: string | undefined
+	for (const instance of nextPieces) {
+		if (instance.piece.sourceLayerId !== (SourceLayer.VmixRecording as string)) continue
+		if (instance.piece.externalId === 'outro_vmix_recording_stop') {
+			if ((instance.piece.enable as { start?: number })?.start === desiredStopStart) endIsCorrect = true
+			else staleStopIds.push(instance._id)
+		} else if ((instance.piece.enable as { duration?: number })?.duration !== undefined) {
+			if ((instance.piece.enable as { duration?: number }).duration === durationMs) endIsCorrect = true
+			else staleFiniteCopyId = instance._id
+		}
+	}
+	if (staleStopIds.length) await context.removePieceInstances('next', staleStopIds)
+	if (staleFiniteCopyId) {
+		// The finite copy IS the recording-on instruction — replacing it re-arms both.
+		await context.removePieceInstances('next', [staleFiniteCopyId])
+		await context.insertPiece('next', createVmixRecordingPiece(durationMs))
+		return
+	}
+	if (!endIsCorrect) await context.insertPiece('next', createVmixRecordingStopPiece(durationMs))
 }
 
 /**
