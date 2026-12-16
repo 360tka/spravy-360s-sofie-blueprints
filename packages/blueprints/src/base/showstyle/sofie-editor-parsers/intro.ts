@@ -2,7 +2,12 @@ import { EditorIngestPart } from '../../../code-copy/rundown-editor/index.js'
 import { ObjectType, SomeObject, VideoObject } from '../../../common/definitions/objects.js'
 import { t } from '../../../common/util.js'
 import { IntroProps, InvalidProps, PartProps, PartType } from '../definitions/index.js'
-import { hasEditorialLayeredFileName, isLayeredVideoObject, parseClipEditorProps } from '../helpers/clips.js'
+import {
+	hasEditorialLayeredFileName,
+	isLayeredVideoObject,
+	isOutroVideoObject,
+	parseClipEditorProps,
+} from '../helpers/clips.js'
 import { parseBaseProps } from './base.js'
 import { createInvalidProps } from './invalid.js'
 
@@ -31,12 +36,11 @@ function preferFilledCopy(videos: VideoObject[]): VideoObject | undefined {
 
 export function findIntroOverlayVideo(ingestPart: EditorIngestPart): VideoObject | undefined {
 	const videos = ingestPart.pieces.filter((p): p is VideoObject => (p.objectType as ObjectType) === ObjectType.Video)
-	const nonOutroEffects = videos.filter(
-		(video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType !== 'outro'
-	)
-	const outroEffects = videos.filter(
-		(video) => isEffectsOverlayVideo(video) && video.attributes.videoPieceType === 'outro'
-	)
+	// Classification matches the rest of the pipeline: preserved piece type first,
+	// filename fallback for legacy untyped objects — an untyped `assets/outro`
+	// must not end up in the intro group.
+	const nonOutroEffects = videos.filter((video) => isEffectsOverlayVideo(video) && !isOutroVideoObject(video))
+	const outroEffects = videos.filter((video) => isEffectsOverlayVideo(video) && isOutroVideoObject(video))
 	const plain = videos.filter((video) => !isLayeredVideoObject(video))
 	// Outro parts route through this same parser by design — their own cue leads.
 	// For Intro parts the outro is never the overlay, but stays as a fallback.

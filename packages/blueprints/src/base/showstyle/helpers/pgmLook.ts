@@ -26,11 +26,11 @@ import {
 	applyCrossSlotWipeAirCutBias,
 	DEFAULT_WIPE_DURATION_MS,
 	DEFAULT_WIPE_PREROLL_MS,
-	findOutroVideoObject,
+	findOutroVideoObjects,
 	getVideoPlayLayer,
-	hasEditorialLayeredFileName,
 	isPgmWipeEffectsLayer,
 	isWipePocasieFile,
+	layeredCopyPreferenceScore,
 	normalizeLayeredVideoFileName,
 	partHasOutroOverlay,
 	pgmWipeEffectsLayerForFile,
@@ -415,10 +415,14 @@ export function findWipeVideoObject(objects: SomeObject[]): VideoObject | undefi
 	// initial cut outside the first wipe's cover frame.
 	const earliest = Math.min(...wipes.map((wipe) => wipe.objectTime ?? 0))
 	const atTransition = wipes.filter((wipe) => (wipe.objectTime ?? 0) === earliest)
-	// Prefer the copy with an editorially explicit fileName so transition timing resolves
-	// from the same object that survives dedupe in parseLayeredVideosFromObjects — ingest
-	// writes default fileNames into blank copies, so mere presence cannot tell them apart.
-	return atTransition.find((object) => hasEditorialLayeredFileName(object)) ?? atTransition[0]
+	// Pick the same copy layered-video dedupe would retain — the full
+	// explicit/default-filled/blank ranking, first copy winning ties — so transition
+	// timing always resolves from the object that actually generates the piece.
+	let best = atTransition[0]
+	for (const object of atTransition.slice(1)) {
+		if (layeredCopyPreferenceScore(object) > layeredCopyPreferenceScore(best)) best = object
+	}
+	return best
 }
 
 /**
@@ -1492,9 +1496,12 @@ export function finalizeHypercomposedPart(
 		// Outro.mov owns the soundtrack — duck look-clip audio and wipe SFX that would ride PGM.
 		// The duck applies from the outro cue's scheduled start: pieces that begin
 		// before it keep their audio instead of going silent for the whole part.
-		const outroStartMs = findOutroVideoObject(objects)?.objectTime ?? 0
-		muteLookClipAudioForRestOfPart(pieces, outroStartMs)
-		mutePgmWipeOverlayAudio(pieces, outroStartMs)
+		// Ducking starts at the earliest playable outro cue — array order must not
+		// move the boundary when several time-distinct outros survive dedupe.
+		const outroStartMs = Math.min(...findOutroVideoObjects(objects).map((object) => object.objectTime ?? 0))
+		const outroBoundaryMs = Number.isFinite(outroStartMs) ? outroStartMs : 0
+		muteLookClipAudioForRestOfPart(pieces, outroBoundaryMs)
+		mutePgmWipeOverlayAudio(pieces, outroBoundaryMs)
 	}
 
 	// Wiped Takes: reserve full sting postroll so the next Take's keepalive can hold

@@ -511,9 +511,9 @@ export function isOutroVideoObject(object: VideoObject, fileName?: string): bool
 	return isOutroVideoFile(fileName ?? resolveVideoFileName(object) ?? object.clipName)
 }
 
-/** The `assets/outro` effects video in this part, when present. */
-export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undefined {
-	return objects.find((obj): obj is VideoObject => {
+/** All playable outro effects videos in this part. */
+export function findOutroVideoObjects(objects: SomeObject[]): VideoObject[] {
+	return objects.filter((obj): obj is VideoObject => {
 		if (obj.objectType !== ObjectType.Video) return false
 		if (getVideoPlayLayer(obj) !== 'effects') return false
 		// A filename-less outro-typed object generates no piece — treating it as the
@@ -521,6 +521,11 @@ export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undef
 		if (resolveVideoFileName(obj) === undefined) return false
 		return isOutroVideoObject(obj)
 	})
+}
+
+/** The first playable `assets/outro` effects video in this part, when present. */
+export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undefined {
+	return findOutroVideoObjects(objects)[0]
 }
 
 /** True when this part plays `assets/outro` (or RE piece type outro) on PGM 210. */
@@ -563,7 +568,7 @@ function effectiveVideoPieceType(object: VideoObject, playLayer: VideoPlayLayer)
  * must never shadow a playable duplicate, or generation discards it and the
  * layer goes silent.
  */
-function layeredCopyPreferenceScore(object: VideoObject): number {
+export function layeredCopyPreferenceScore(object: VideoObject): number {
 	if (hasEditorialLayeredFileName(object)) return 2
 	if (resolveVideoFileName(object) !== undefined) return 1
 	return 0
