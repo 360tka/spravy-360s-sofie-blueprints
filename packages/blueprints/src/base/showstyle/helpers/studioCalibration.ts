@@ -217,6 +217,10 @@ export function planVmixRecordingDeadlineReconcile(
 		for (const copy of copies) {
 			const enable = copy.piece.enable as { start?: number; duration?: number }
 			if (enable?.duration === undefined) continue
+			// Core-continued infinite copies have their enable owned by the continuation
+			// logic — updating it does not stick. They are already unbounded, which is
+			// exactly the withdrawn state, so nothing is needed for them here.
+			if (copy.infinite) continue
 			const { duration: _dropped, ...rest } = enable
 			updatePieces.push({ id: copy._id, enable: { start: 0, ...rest } })
 		}
