@@ -1800,7 +1800,6 @@ function duckMediaObjectAtBoundary(
 		setVolume(obj, 0)
 		return
 	}
-	const content = obj.content as TSR.TimelineContentCCGMedia
 	const muteAtMs = Math.max(0, Math.floor(outroStartMs - absoluteObjStartMs))
 	// Hot-play reveal keyframes can carry volume — any scheduled after the boundary
 	// would re-raise it, and a clip that only starts playing inside the cue should
@@ -1830,7 +1829,10 @@ function duckMediaObjectAtBoundary(
 			content: {
 				deviceType: TSR.DeviceType.CASPARCG,
 				type: TSR.TimelineContentTypeCasparCg.MEDIA,
-				mixer: { ...(content.mixer ?? {}), volume: 0 },
+				// Volume only — keyframe content deep-merges (the bare-PLAY keyframe
+				// pattern depends on it), and copying the base mixer would freeze its
+				// opacity over any reveal keyframe that fired before the boundary.
+				mixer: { volume: 0 },
 			},
 		},
 	]
