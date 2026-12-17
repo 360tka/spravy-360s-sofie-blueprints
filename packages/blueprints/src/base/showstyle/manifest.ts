@@ -16,7 +16,7 @@ import {
 
 import * as ConfigSchema from '../../$schemas/main-showstyle-config.json'
 import { StudioConfig, VisionMixerDevice } from '../studio/helpers/config.js'
-import { CasparCGLayers, VMixLayers } from '../studio/layers.js'
+import { VMixLayers } from '../studio/layers.js'
 import { applyConfig } from './applyconfig/index.js'
 import { SourceLayer } from './applyconfig/layers.js'
 import { executeAction, executeDataStoreAction } from './executeActions/index.js'
@@ -24,7 +24,6 @@ import { getAbResolverConfiguration } from './getAbResolverConfiguration.js'
 import { getAdlibItem } from './getAdlibItem.js'
 import { getSegment } from './getSegment.js'
 import { getShowStyleVariantId } from './getShowStyleVariantId.js'
-import { isOutroVideoFile } from './helpers/clips.js'
 import { parseConfig, ShowStyleConfig } from './helpers/config.js'
 import {
 	COUNTUP_HOLD_EXTERNAL_ID_SUFFIX,
@@ -33,7 +32,11 @@ import {
 	retimeCountupRevealPieceForShowClock,
 } from './helpers/countupReveal.js'
 import { armIdleLookPreviewForNext, armLastHeadlineHoldForNext } from './helpers/pgmLook.js'
-import { createVmixRecordingPiece, createVmixRecordingStopPiece } from './helpers/studioCalibration.js'
+import {
+	createVmixRecordingPiece,
+	pieceInstancesHaveOutro,
+	planVmixRecordingDeadlineReconcile,
+} from './helpers/studioCalibration.js'
 import { getRundown } from './rundown/index.js'
 import { syncIngestUpdateToPartInstance } from './syncIngestUpdateToPartInstance.js'
 import { validateConfig } from './validateConfig.js'
@@ -335,7 +338,10 @@ async function ensureCountupHoldPiece(
  * being taken) and `onSetAsNext` (the part being armed while next).
  */
 async function ensureVmixRecordingPiece(
-	context: Pick<IOnSetAsNextContext, 'getPieceInstances' | 'insertPiece' | 'removePieceInstances'>,
+	context: Pick<
+		IOnSetAsNextContext,
+		'getPieceInstances' | 'insertPiece' | 'removePieceInstances' | 'updatePieceInstance'
+	>,
 	nextPartInstance: IBlueprintPartInstance | undefined
 ): Promise<void> {
 	const nextPieces = await context.getPieceInstances('next')
@@ -361,13 +367,13 @@ async function ensureVmixRecordingPiece(
 	// already ends the recording (`enable.duration`) or the OFF is already in
 	// place — the stop piece shares the source layer, so the lookup above
 	// cannot tell these apart and a repeat call would stack duplicates.
-	if (durationMs === undefined) return
-	const alreadyEnds = nextPieces.some(
-		(instance) =>
-			instance.piece.sourceLayerId === (SourceLayer.VmixRecording as string) &&
-			(instance.piece.externalId === 'outro_vmix_recording_stop' || instance.piece.enable?.duration !== undefined)
-	)
-	if (!alreadyEnds) await context.insertPiece('next', createVmixRecordingStopPiece(durationMs))
+	// Reconcile, not just presence-check: the part clock can change after arming
+	// (ingest refresh rewrites expectedDuration on the same instance), and a stale
+	// instruction would still end the recording at the old deadline.
+	const plan = planVmixRecordingDeadlineReconcile(nextPieces, durationMs)
+	if (plan.removeIds.length) await context.removePieceInstances('next', plan.removeIds)
+	for (const update of plan.updatePieces) await context.updatePieceInstance(update.id, { enable: update.enable })
+	for (const piece of plan.insertPieces) await context.insertPiece('next', piece)
 }
 
 /**
@@ -381,20 +387,5 @@ function vmixRecordingDurationForPart(
 ): number | undefined {
 	const expectedDuration = partInstance?.part?.expectedDuration
 	if (!expectedDuration || expectedDuration <= 0) return undefined
-	return pieceInstances.some(
-		(instance) =>
-			// `Outro |` is the outro identity normalization puts on the piece —
-			// keeps the cap even when the filename no longer matches the regex.
-			instance.piece.name?.startsWith('Outro |') ||
-			(instance.piece.content?.timelineObjects ?? []).some((obj) => {
-				const file = (obj.content as { file?: unknown }).file
-				return (
-					obj.layer === (CasparCGLayers.CasparCGPgmIntroPlayer as string) &&
-					typeof file === 'string' &&
-					isOutroVideoFile(file)
-				)
-			})
-	)
-		? expectedDuration
-		: undefined
+	return pieceInstancesHaveOutro(pieceInstances) ? expectedDuration : undefined
 }

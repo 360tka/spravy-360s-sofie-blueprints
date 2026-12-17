@@ -48,6 +48,7 @@ describe('parseClipEditorProps', () => {
 		expect(props).toEqual({
 			fileName: 'clips/vo.mp4',
 			duration: 12000,
+			objectTimeMs: 0,
 			sourceDuration: 11000,
 			trimInMs: undefined,
 			trimOutMs: undefined,

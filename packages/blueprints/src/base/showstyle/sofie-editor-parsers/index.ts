@@ -170,6 +170,8 @@ export function normalizeEditorIngestPart(
 		const layeredType = normalizeRundownEditorLayeredVideoPieceType(piece.objectType)
 		if (layeredType) {
 			const playLayer = playLayerForVideoPieceType(layeredType)
+			const hasExplicitFileName =
+				typeof piece.attributes.fileName === 'string' && Boolean(piece.attributes.fileName.trim())
 			const rawFileName =
 				(typeof piece.attributes.fileName === 'string' && piece.attributes.fileName.trim()) ||
 				(playLayer === 'background' ? DEFAULT_BG_LOOP_FILE : '') ||
@@ -183,6 +185,10 @@ export function normalizeEditorIngestPart(
 				...piece.attributes,
 				fileName: fileName || piece.attributes.fileName,
 				playLayer,
+				// Provenance for duplicate resolution: a default-filled blank copy must never
+				// win over an editorially filled duplicate, even when both end up with a fileName.
+				videoPieceType: layeredType,
+				...(fileName && !hasExplicitFileName ? { fileNameDefaulted: true } : {}),
 				...(playLayer === 'background' && piece.attributes.loop === undefined ? { loop: true } : {}),
 			}
 		} else if (isRundownEditorGraphicPieceType(piece.objectType)) {
