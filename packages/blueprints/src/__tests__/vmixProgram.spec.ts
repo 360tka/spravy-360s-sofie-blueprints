@@ -117,6 +117,51 @@ function programObjects(pieces: IBlueprintPiece[]): Array<TimelineBlueprintExt<T
 	>
 }
 
+function pieceInstanceIdForTest(pieces: IBlueprintPiece[], piece: IBlueprintPiece, index: number): string {
+	if (!piece.externalId) return `piece-${index}`
+	return pieces.some((other, otherIndex) => otherIndex !== index && other.externalId === piece.externalId)
+		? `${piece.externalId}-${index}`
+		: piece.externalId
+}
+
+/** Generate every segment of the smoke export in editorial order on the feed config. */
+function generateAllSmokeParts(config: StudioConfig): Array<{ part: IBlueprintPart; pieces: IBlueprintPiece[] }> {
+	const exportData = loadSmokeRundownExport()
+	const seq = createLookSlotSequence()
+	const ctx = vmixContext(config)
+	const generatedParts: Array<{ part: IBlueprintPart; pieces: IBlueprintPiece[] }> = []
+	for (const segId of [...new Set(exportData.parts.map((p) => p.segmentId))]) {
+		const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId))
+		generatedParts.push(...generateParts(ctx, intermediate, undefined, seq).parts)
+	}
+	return generatedParts
+}
+
+/** Replay armIdleLookPreviewForNext over a part pair the way Core would. */
+async function armPreviewHarness(
+	current: { part: Pick<IBlueprintPart, 'externalId'> & Partial<IBlueprintPart>; pieces: IBlueprintPiece[] },
+	next: { part: Pick<IBlueprintPart, 'externalId'> & Partial<IBlueprintPart>; pieces: IBlueprintPiece[] },
+	config: StudioConfig
+): Promise<Array<{ id: string; piece: { content?: { timelineObjects?: unknown[] } } }>> {
+	const updates: Array<{ id: string; piece: { content?: { timelineObjects?: unknown[] } } }> = []
+	const toInstances = (part: { pieces: IBlueprintPiece[] }) =>
+		part.pieces.map((piece, idx) => ({ _id: pieceInstanceIdForTest(part.pieces, piece, idx), piece }))
+	await armIdleLookPreviewForNext(
+		{
+			getPartInstance: async (which: 'current' | 'next') => ({
+				part: (which === 'current' ? current : next).part,
+			}),
+			getPieceInstances: async (which: 'current' | 'next') => toInstances(which === 'current' ? current : next),
+			updatePieceInstance: async (id: string, piece: { content?: { timelineObjects?: unknown[] } }) => {
+				updates.push({ id, piece })
+				return {}
+			},
+		} as never,
+		config
+	)
+	return updates
+}
+
 describe('vMix wipe ForceMute', () => {
 	it.each(['existing mutes', 'existing piece without mutes', 'new piece'])(
 		'mutes configured playback and host channels for the wipe window (%s)',
@@ -561,6 +606,23 @@ describe('vMix feed mode (look feed inputs)', () => {
 	}
 	const parts = generateSmokeRundown(feedConfig)
 
+	/** Smoke part wiped onto look A plus a mirror of it playing live on look B. */
+	const findWipedNextOnLookAWithLiveB = () => {
+		const next = parts.find(
+			({ pieces }) =>
+				pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string)) &&
+				programObjects(pieces).some((obj) => obj.content.input === LOOK_A_INPUT)
+		)
+		if (!next) return undefined
+		const currentPieces = JSON.parse(JSON.stringify(next.pieces)) as IBlueprintPiece[]
+		for (const obj of objectsOf(currentPieces)) {
+			if (obj.layer === VMixLayers.VMixMeProgram) {
+				;(obj.content as TSR.TimelineContentVMixProgram).input = LOOK_B_INPUT
+			}
+		}
+		return { next, currentPieces }
+	}
+
 	const LOOK_COMPOSE_LAYERS = new Set<string>([
 		CasparCGLayers.CasparCGClipPlayer2,
 		CasparCGLayers.CasparCGClipPlayer2B,
@@ -578,13 +640,6 @@ describe('vMix feed mode (look feed inputs)', () => {
 		CasparCGLayers.CasparCGPgmIluPlayerB,
 	])
 	const LOOK_INPUT_LAYERS = new Set<string>([VMixLayers.VMixLookInputA, VMixLayers.VMixLookInputB])
-
-	const pieceInstanceIdForTest = (pieces: IBlueprintPiece[], piece: IBlueprintPiece, index: number): string => {
-		if (!piece.externalId) return `piece-${index}`
-		return pieces.some((other, otherIndex) => otherIndex !== index && other.externalId === piece.externalId)
-			? `${piece.externalId}-${index}`
-			: piece.externalId
-	}
 
 	it('every look INPUT object keeps camera layer 1 and feed layer 2', () => {
 		let count = 0
@@ -701,14 +756,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 		// The preview is armed at runtime (onSetAsNext), not generated — replay
 		// consecutive parts through armIdleLookPreviewForNext and apply the
 		// updatePieceInstance writes the way Core would.
-		const exportData = loadSmokeRundownExport()
-		const seq = createLookSlotSequence()
-		const ctx = vmixContext(feedConfig)
-		const generatedParts: Array<{ part: IBlueprintPart; pieces: IBlueprintPiece[] }> = []
-		for (const segId of [...new Set(exportData.parts.map((p) => p.segmentId))]) {
-			const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId))
-			generatedParts.push(...generateParts(ctx, intermediate, undefined, seq).parts)
-		}
+		const generatedParts = generateAllSmokeParts(feedConfig)
 
 		let previews = 0
 		for (let i = 0; i < generatedParts.length - 1; i++) {
@@ -716,23 +764,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 			const next = generatedParts[i + 1]
 			if (current.part.invalid || current.part.floated || next.part.invalid || next.part.floated) continue
 
-			const updates: Array<{ id: string; piece: { content?: { timelineObjects?: unknown[] } } }> = []
-			const toInstances = (part: { pieces: IBlueprintPiece[] }) =>
-				part.pieces.map((piece, idx) => ({ _id: pieceInstanceIdForTest(part.pieces, piece, idx), piece }))
-			await armIdleLookPreviewForNext(
-				{
-					getPartInstance: async (which: 'current' | 'next') => ({
-						part: (which === 'current' ? current : next).part,
-					}),
-					getPieceInstances: async (which: 'current' | 'next') =>
-						toInstances(which === 'current' ? current : next),
-					updatePieceInstance: async (id: string, piece: { content?: { timelineObjects?: unknown[] } }) => {
-						updates.push({ id, piece })
-						return {}
-					},
-				} as never,
-				feedConfig
-			)
+			const updates = await armPreviewHarness(current, next, feedConfig)
 
 			const arm = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 			const previewObjects = (arm?.piece.content?.timelineObjects ?? []) as TimelineBlueprintExt[]
@@ -786,14 +818,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 		// The off-air channel should stay dressed during prep: when the next part
 		// claims a slot with a phase-locked db_loop (opacity 1), the preview arm
 		// must reveal it there — otherwise the frame pops on at the Take's wipe.
-		const exportData = loadSmokeRundownExport()
-		const seq = createLookSlotSequence()
-		const ctx = vmixContext(feedConfig)
-		const generatedParts: Array<{ part: IBlueprintPart; pieces: IBlueprintPiece[] }> = []
-		for (const segId of [...new Set(exportData.parts.map((p) => p.segmentId))]) {
-			const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId))
-			generatedParts.push(...generateParts(ctx, intermediate, undefined, seq).parts)
-		}
+		const generatedParts = generateAllSmokeParts(feedConfig)
 
 		// A DoubleBox part emits opacity-1 db_loop on BOTH slots — claimed at Take
 		// (start 0), other-slot reveal at offAirMs — so the claimed slot is the one
@@ -817,23 +842,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 			const next = generatedParts[i + 1]
 			if (current.part.invalid || current.part.floated || next.part.invalid || next.part.floated) continue
 
-			const updates: Array<{ id: string; piece: { content?: { timelineObjects?: unknown[] } } }> = []
-			const toInstances = (part: { pieces: IBlueprintPiece[] }) =>
-				part.pieces.map((piece, idx) => ({ _id: pieceInstanceIdForTest(part.pieces, piece, idx), piece }))
-			await armIdleLookPreviewForNext(
-				{
-					getPartInstance: async (which: 'current' | 'next') => ({
-						part: (which === 'current' ? current : next).part,
-					}),
-					getPieceInstances: async (which: 'current' | 'next') =>
-						toInstances(which === 'current' ? current : next),
-					updatePieceInstance: async (id: string, piece: { content?: { timelineObjects?: unknown[] } }) => {
-						updates.push({ id, piece })
-						return {}
-					},
-				} as never,
-				feedConfig
-			)
+			const updates = await armPreviewHarness(current, next, feedConfig)
 
 			// An arm is expected exactly when the impl's own guards pass: the
 			// current part carries the preview placeholder, the next part has
@@ -981,23 +990,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 
 		const current = { part: { externalId: 'part-current' }, pieces: [cameraOnlyLook, placeholder] }
 		const next = { part: { externalId: 'part-next' }, pieces: [nextLook] }
-		const updates: Array<{ id: string; piece: { content?: { timelineObjects?: unknown[] } } }> = []
-		const toInstances = (part: { pieces: IBlueprintPiece[] }) =>
-			part.pieces.map((piece, idx) => ({ _id: pieceInstanceIdForTest(part.pieces, piece, idx), piece }))
-		await armIdleLookPreviewForNext(
-			{
-				getPartInstance: async (which: 'current' | 'next') => ({
-					part: (which === 'current' ? current : next).part,
-				}),
-				getPieceInstances: async (which: 'current' | 'next') =>
-					toInstances(which === 'current' ? current : next),
-				updatePieceInstance: async (id: string, piece: { content?: { timelineObjects?: unknown[] } }) => {
-					updates.push({ id, piece })
-					return {}
-				},
-			} as never,
-			feedConfig
-		)
+		const updates = await armPreviewHarness(current, next, feedConfig)
 		const clear = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 		expect(clear).toBeDefined()
 		expect(clear?.piece.content?.timelineObjects).toEqual([])
@@ -1931,20 +1924,10 @@ describe('vMix feed mode (look feed inputs)', () => {
 	})
 
 	it('ignores repair markers carried forward on continued infinite pieces', async () => {
-		const next = parts.find(
-			({ pieces }) =>
-				pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string)) &&
-				programObjects(pieces).some((obj) => obj.content.input === LOOK_A_INPUT)
-		)
-		expect(next).toBeDefined()
-		if (!next) return
-
-		const currentPieces = JSON.parse(JSON.stringify(next.pieces)) as IBlueprintPiece[]
-		for (const obj of objectsOf(currentPieces)) {
-			if (obj.layer === VMixLayers.VMixMeProgram) {
-				;(obj.content as TSR.TimelineContentVMixProgram).input = LOOK_B_INPUT
-			}
-		}
+		const setup = findWipedNextOnLookAWithLiveB()
+		expect(setup).toBeDefined()
+		if (!setup) return
+		const { next, currentPieces } = setup
 		const nextPieces = JSON.parse(JSON.stringify(next.pieces)) as IBlueprintPiece[]
 		const continuedIndex = nextPieces.findIndex(
 			(piece) =>
@@ -2003,20 +1986,10 @@ describe('vMix feed mode (look feed inputs)', () => {
 	})
 
 	it('leaves a wiped next part unchanged when it already targets the idle look input', async () => {
-		const next = parts.find(
-			({ pieces }) =>
-				pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string)) &&
-				programObjects(pieces).some((obj) => obj.content.input === LOOK_A_INPUT)
-		)
-		expect(next).toBeDefined()
-		if (!next) return
-
-		const currentPieces = JSON.parse(JSON.stringify(next.pieces)) as IBlueprintPiece[]
-		for (const obj of objectsOf(currentPieces)) {
-			if (obj.layer === VMixLayers.VMixMeProgram) {
-				;(obj.content as TSR.TimelineContentVMixProgram).input = LOOK_B_INPUT
-			}
-		}
+		const setup = findWipedNextOnLookAWithLiveB()
+		expect(setup).toBeDefined()
+		if (!setup) return
+		const { next, currentPieces } = setup
 		const part = { externalId: next.externalId, title: 'Already idle' } as IBlueprintPart
 		const toInstances = (pieces: IBlueprintPiece[]) =>
 			pieces.map((piece, index) => ({ _id: pieceInstanceIdForTest(pieces, piece, index), piece }))

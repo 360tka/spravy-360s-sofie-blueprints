@@ -133,6 +133,26 @@ function fakeLookMediaPiece(layer: string, file: string): IBlueprintPiece {
 	} as unknown as IBlueprintPiece
 }
 
+/** Placeholder with one previously-armed stale clone on the B clip layer. */
+function createStaleArmedPreviewPiece(): IBlueprintPiece {
+	const placeholder = createIdleLookPreviewPiece('part-current')
+	placeholder.content.timelineObjects = [
+		{
+			id: '',
+			enable: { start: 0 },
+			layer: LOOK_B_LAYERS.clip,
+			priority: 3,
+			content: {
+				deviceType: TSR.DeviceType.CASPARCG,
+				type: TSR.TimelineContentTypeCasparCg.MEDIA,
+				file: 'clips/stale',
+				playing: false,
+			},
+		},
+	] as never
+	return placeholder
+}
+
 function pgmRouteChannel(
 	pieces: ReadonlyArray<{
 		content?: {
@@ -774,22 +794,8 @@ describe('pgmLook look-kind channels + route', () => {
 	})
 
 	it('clears an armed preview when re-nexting to a part with no look media', async () => {
-		const placeholder = createIdleLookPreviewPiece('part-current')
 		// A previously-armed clone — must be cleared when the new next has no media.
-		placeholder.content.timelineObjects = [
-			{
-				id: '',
-				enable: { start: 0 },
-				layer: LOOK_B_LAYERS.clip,
-				priority: 3,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-					file: 'clips/stale',
-					playing: false,
-				},
-			},
-		] as never
+		const placeholder = createStaleArmedPreviewPiece()
 		const current = {
 			part: { externalId: 'part-current' },
 			pieces: [fakeLookMediaPiece(LOOK_A_LAYERS.clip, 'clips/live'), placeholder],
@@ -803,22 +809,8 @@ describe('pgmLook look-kind channels + route', () => {
 	})
 
 	it('disarms the idle preview when the next part is Take-blocked', async () => {
-		const placeholder = createIdleLookPreviewPiece('part-current')
 		// A previously-armed clone — must be cleared while the next part cannot air.
-		placeholder.content.timelineObjects = [
-			{
-				id: '',
-				enable: { start: 0 },
-				layer: LOOK_B_LAYERS.clip,
-				priority: 3,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-					file: 'clips/stale',
-					playing: false,
-				},
-			},
-		] as never
+		const placeholder = createStaleArmedPreviewPiece()
 		const current = {
 			part: { externalId: 'part-current' },
 			pieces: [fakeLookMediaPiece(LOOK_A_LAYERS.clip, 'clips/live'), placeholder],
@@ -902,23 +894,9 @@ describe('pgmLook look-kind channels + route', () => {
 	})
 
 	it('clears a stale preview when the next part targets the live slot', async () => {
-		const placeholder = createIdleLookPreviewPiece('part-current')
 		// A previously-armed clone on slot B — must be cleared when re-nexting to
 		// a same-slot (live A) part.
-		placeholder.content.timelineObjects = [
-			{
-				id: '',
-				enable: { start: 0 },
-				layer: LOOK_B_LAYERS.clip,
-				priority: 3,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-					file: 'clips/stale',
-					playing: false,
-				},
-			},
-		] as never
+		const placeholder = createStaleArmedPreviewPiece()
 		const current = {
 			part: { externalId: 'part-current' },
 			pieces: [fakeLookMediaPiece(LOOK_A_LAYERS.clip, 'clips/live'), placeholder],
