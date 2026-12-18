@@ -310,7 +310,7 @@ describe('vMix program switcher (smoke rundown, vMix studio)', () => {
 		const REMOTE_INPUT = 9
 		const part = { externalId: 'remote-only', title: 'Remote' }
 		const { hypercomposed: _omit, ...casparcgNoHyper } = vmixStudioConfig.casparcg
-		const config = { ...vmixStudioConfig, casparcg: casparcgNoHyper } as StudioConfig
+		const config = { ...vmixStudioConfig, casparcg: casparcgNoHyper }
 		const pieces: IBlueprintPiece[] = [
 			{
 				enable: { start: 0 },
