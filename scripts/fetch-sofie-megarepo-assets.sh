@@ -34,11 +34,11 @@ FILES=(
 # Single pin — fail closed (no older REFS fallback). Bump SHA + checksums together.
 # Pinned smoke rundown uses the Rundown Editor export shape
 # (part-headlines-* / part-tema-*-* / seg-tema-* IDs; blueprints specs assert these).
-PINNED_SOFIE_ASSETS_REF="2e0079af4d4ca039da67fb0341e863db8cd9192d" # editorial pod-headline + bg-loop assets
+PINNED_SOFIE_ASSETS_REF="d6856b01fdc7d066958ea2e1a3e93b36cb667fec" # editorial LED bg-loop on headline 1
 
 # filename → expected sha256 (of the pinned commit's assets/)
 declare -A EXPECTED_SHA256=(
-	[spravy-v3-smoke-rundown.json]=6e465528e43fc5e3c73ea730b227ba1677d982caec808f873e2b14f890a2db9b
+	[spravy-v3-smoke-rundown.json]=e0178d2eea1405ba8522da541505a1034739121fada0e7ee4c91e9a9376c16ba
 	[sofie-rundown-editor-piece-types.json]=acd76ead472f8ad371ae291cb7a3ae815fb2ca46b49e1c7ee739ed70a41aaba8
 	[sofie-rundown-editor-part-types.json]=b7e1b39f665b090431a7d34d9719c1f72b876916a24c5e52663b7291e0294991
 	[sofie-rundown-editor-segment-types.json]=161bb0718f8e8690123423cd3ff3b60b57f77c6ce821ea4c7dbeac5dfdecbb96
