@@ -10,17 +10,9 @@ The Demo Blueprints come with a set of globally-configurable parameters, some of
 
 These are the config parameters for the Studio. They can be accessed from the [Studio Blueprint Configuration page](http://localhost:3000/settings/studio/studio0/blueprint-config).
 
-### Vision Mixer Type
+### Vision Mixer
 
-This is where you can choose between using a Blackmagic ATEM or vMix.
-
-### ATEM Sources
-
-This is how the blueprints know which ATEM inputs correspond to cameras, remotes, graphics, etc. Configuring these is required. See the [README](https://github.com/SuperFlyTV/sofie-demo-blueprints#readme) for more information.
-
-### ATEM Outputs
-
-This is where you can configure fixed aux outputs for your ATEM, such as always outputting Camera 1 to Aux 1, Remote 1 to Aux 2, etc.
+vMix is the only supported vision mixer. Set its host and TCP API port under `visionMixer`.
 
 ### vMix Sources
 
@@ -62,7 +54,7 @@ Look channels are **semantic** (not index ping-pong): DoubleBox parts always rou
 | `bgChannelA` | **2** | Look A render channel (NDI out "A") |
 | `bgChannelB` | **3** | Look B render channel (NDI out "B") |
 
-`vmixProgram` input numbers then name the vMix inputs fed by those channels (e.g. `lookAInput` 2 = NDI A, `lookBInput` 3 = NDI B, `cleanGfxInput` 4 = NDI GFX). Leaving the ATEM defaults (`pgmChannel` 2, BG 3/4) makes look content — including `bg_loop` — appear on the clean-GFX input while PGM graphics and L3Ds land on the look-A input. Set `visionMixer.port` to the vMix TCP API port **8099**; the HTTP API port 8088 is used only by input media polling, not commands.
+`vmixProgram` input numbers then name the vMix inputs fed by those channels (e.g. `lookAInput` 2 = NDI A, `lookBInput` 3 = NDI B, `cleanGfxInput` 4 = NDI GFX). Leaving the legacy defaults (`pgmChannel` 2, BG 3/4) makes look content — including `bg_loop` — appear on the clean-GFX input while PGM graphics and L3Ds land on the look-A input. Set `visionMixer.port` to the vMix TCP API port **8099**; the HTTP API port 8088 is used only by input media polling, not commands.
 
 ## Showstyle Configuration
 
@@ -70,4 +62,4 @@ These are the config parameters for the Showstyle. They can be accessed from the
 
 ### DVE Presets
 
-This is where the DVE configuration for Split Pieces is defined. Default values are provided for a "two split" setup. These parameters only apply to ATEM vision mixers.
+This is where the DVE configuration for Split Pieces is defined. Default values are provided for a "two split" setup.

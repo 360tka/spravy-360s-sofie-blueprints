@@ -30,9 +30,7 @@ These blueprints work with the [Rundown Editor](https://github.com/SuperFlyTV/so
 
 ### Optional (for full demo experience)
 
-- One of the following supported vision mixers:
-  - [Blackmagic ATEM](https://www.blackmagicdesign.com/products/atem)
-  - [vMix](https://www.vmix.com/)
+- [vMix](https://www.vmix.com/) as the vision mixer
 - A [Sisyfos Audio Controller](https://github.com/tv2/sisyfos-audio-controller) setup
 
 > 💡 If you don't have a supported vision mixer, CasparCG setup, or Sisyfos setup, that's okay. You can still proceed with the demo setup and skip the steps for the pieces you don't have.
@@ -72,15 +70,14 @@ These blueprints work with the [Rundown Editor](https://github.com/SuperFlyTV/so
    - Under the Devices heading, select Playout Gateway
    - In the Sub Devices section, click the plus button (`+`) to add a new device.
    - Click the edit button (pencil icon) to the right of the newly added device.
-   - If using an ATEM, give it a Device ID of `atem0`. If using vMix, give it a Device ID of `vmix0`.
-   - Select the appropriate Device Type from the dropdown.
+   - Give it a Device ID of `vmix0`.
+   - Select the vMix Device Type from the dropdown.
    - Fill out the Host and Port fields.
-     - For an ATEM, the port will be `9910`.
-     - For vMix, the port can be obtained from "Settings > Web Contoller". It defaults to `8088`.
+     - The port can be obtained from "Settings > Web Contoller". It defaults to `8088`.
 1. Go back to your studio's Blueprint Configuration page (Settings → Studios → your studio → Blueprint Configuration; `studio360` is the blueprint id, not your Studio document id).
    - Create and fill out the configuration for the devices you have.
-     - If using an ATEM for your vision mixer, ensure that you have the following inputs configured: 2 `camera`, 1 `remote`, 1 `mediaplayer`, and 1 `graphics`.
-     - If using vMix, ensure that you have all of the above and 1 `multiview` input configured. This input will be used for DVEs.
+     - Ensure that you have the following vMix inputs configured: 2 `camera`, 1 `remote`, 1 `mediaplayer`, 1 `graphics` and 1 `multiview` (used for DVEs).
+     - Set both look feed inputs (`lookAFeedInput` / `lookBFeedInput`); config validation reports an error when a look has none.
    - After filling out this configuration, you may need to run migrations again. On the "[Upgrade Database](http://localhost:3000/settings/tools/migration)" page, click "Reset All Versions" then click "Run automatic migration procedure".
    - Click "Reload Baseline" (just above the "Attached Devices" section in the Studio settings).
 1. Restart the Playout Gateway.

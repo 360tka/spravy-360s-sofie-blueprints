@@ -637,6 +637,9 @@ export function finalizeHypercomposedPart(
 	/** The ilu-zaver avízo is already on the LED (continued OutOnRundownEnd piece) — do not re-gap it. */
 	iluZaverOnAir: boolean = false
 ): void {
+	// A Remote part programs its guest's vMix input — capture it before the strip so a
+	// Take without look media keeps the guest on air instead of cutting to the camera.
+	const remoteProgramInput = findRemoteProgramInput(pieces)
 	stripVisionMixerProgramObjects(pieces)
 
 	const lookKind = lookKindForPart(rawType, objects)
@@ -1012,7 +1015,8 @@ export function finalizeHypercomposedPart(
 		hasWipe ? wipe : undefined,
 		hasWipe ? wipeFile : undefined,
 		wipeDurationMs,
-		!hasWipe && previousLookSlot !== undefined && !sameLookChannel ? LOOK_HARD_CUT_KEEPALIVE_MS : 0
+		!hasWipe && previousLookSlot !== undefined && !sameLookChannel ? LOOK_HARD_CUT_KEEPALIVE_MS : 0,
+		remoteProgramInput
 	)
 	// Phase-locked db_loop: both slots run `loops/db_loop` from baseline;
 	// DoubleBox takes only reveal opacity (never a producer restart).
@@ -1043,6 +1047,19 @@ export function finalizeHypercomposedPart(
 
 const VISION_MIXER_PROGRAM_LAYERS = new Set<string>([VMixLayers.VMixMeProgram, VMixLayers.VMixMePreview])
 
+/** vMix input the Remote adapter selected on PROGRAM (guest feed), if any. */
+function findRemoteProgramInput(pieces: IBlueprintPiece[]): number | undefined {
+	for (const piece of pieces) {
+		if (piece.sourceLayerId !== (SourceLayer.Remote as string)) continue
+		for (const obj of piece.content.timelineObjects ?? []) {
+			if (String(obj.layer) !== (VMixLayers.VMixMeProgram as string)) continue
+			const input = (obj.content as { input?: unknown }).input
+			if (typeof input === 'number' && input > 0) return input
+		}
+	}
+	return undefined
+}
+
 /** The Take owns the vMix program bus — drop the generic adapters' PROGRAM / PREVIEW objects. */
 function stripVisionMixerProgramObjects(pieces: IBlueprintPiece[]): void {
 	for (const piece of pieces) {
@@ -1066,12 +1083,15 @@ function attachVmixTake(
 	wipe: VideoObject | undefined,
 	wipeFile: string | undefined,
 	wipeDurationMs: number,
-	hardCutStartMs: number
+	hardCutStartMs: number,
+	/** Remote guest input the part selected; preferred over the camera when there is no look media. */
+	remoteInput?: number
 ): void {
 	// Look-bearing Takes program the look input. Takes with no look content on the
 	// claimed slot (headlines / LED-only moments) must not cut PGM to a black NDI —
-	// program the raw camera input instead (clean GFX rides above via Overlay 1).
-	const cameraInput = getVmixCameraInput(config)
+	// program the raw camera input (or the Remote guest input) instead (clean GFX
+	// rides above via Overlay 1).
+	const cameraInput = remoteInput ?? getVmixCameraInput(config)
 	const input = partHasLookMedia(pieces, slot) || cameraInput <= 0 ? getVmixLookInput(config, slot) : cameraInput
 	const transition: TSR.VMixTransition = wipeFile
 		? { effect: vmixStingerForWipeFile(wipeFile), duration: wipeDurationMs }

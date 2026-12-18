@@ -28,6 +28,7 @@ import {
 	LOOK_HARD_CUT_KEEPALIVE_MS,
 } from '../base/showstyle/helpers/pgmLook.js'
 import {
+	createVMixTimelineObjects,
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
 	vmixOutgoingOffAirMs,
@@ -303,6 +304,26 @@ describe('vMix program switcher (smoke rundown, vMix studio)', () => {
 		]
 		finalizeHypercomposedPart(vmixContext(), vmixStudioConfig, part, 'l3d-only', [], pieces, 'B')
 		expect(programObjects(pieces)[0]?.content.input).toBe(LOOK_B_INPUT)
+	})
+
+	it('keeps the Remote guest input on air for a Take without look media (hypercomposed config absent)', () => {
+		const REMOTE_INPUT = 9
+		const part = { externalId: 'remote-only', title: 'Remote' }
+		const { hypercomposed: _omit, ...casparcgNoHyper } = vmixStudioConfig.casparcg
+		const config = { ...vmixStudioConfig, casparcg: casparcgNoHyper } as StudioConfig
+		const pieces: IBlueprintPiece[] = [
+			{
+				enable: { start: 0 },
+				externalId: 'remote-only',
+				name: 'Rem 1',
+				lifespan: PieceLifespan.WithinPart,
+				sourceLayerId: SourceLayer.Remote,
+				outputLayerId: 'pgm',
+				content: { timelineObjects: createVMixTimelineObjects(REMOTE_INPUT) },
+			},
+		]
+		finalizeHypercomposedPart(vmixContext(), config, part, 'remote-only', [], pieces, 'A')
+		expect(programObjects(pieces)[0]?.content.input).toBe(REMOTE_INPUT)
 	})
 
 	/** The wipe piece of a part, if any. */
