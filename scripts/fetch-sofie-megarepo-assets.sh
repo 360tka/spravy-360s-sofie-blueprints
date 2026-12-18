@@ -34,7 +34,7 @@ FILES=(
 # Single pin — fail closed (no older REFS fallback). Bump SHA + checksums together.
 # Pinned smoke rundown uses the Rundown Editor export shape
 # (part-headlines-* / part-tema-*-* / seg-tema-* IDs; blueprints specs assert these).
-PINNED_SOFIE_ASSETS_REF="8cf66c3b7d8168be8d895ed5ba4d22d53d55ee82" # editorial LED Background bg-loop assets (sofie#92 head; re-pin to merge commit)
+PINNED_SOFIE_ASSETS_REF="4bf1d0014f9e3e4f16d6a559d5b67d0564595253" # editorial LED Background bg-loop assets (sofie#92 merge commit)
 
 # filename → expected sha256 (of the pinned commit's assets/)
 declare -A EXPECTED_SHA256=(
