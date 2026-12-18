@@ -439,7 +439,7 @@ describe('casparV2Graphics', () => {
 		expect(logo).toBeUndefined()
 	})
 
-	it('baseline loops bg_loop on LED + feed-less look channels, phase-locks db_loop, and emits no Caspar routes/CAM/wipes', () => {
+	it('baseline has no bg_loop (LED or look channels), phase-locks db_loop, and emits no Caspar routes/CAM/wipes', () => {
 		const baseline = getBaseline(mockRundownContext())
 		const timeline = baseline.timelineObjects ?? []
 		const ledLoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer1)
@@ -448,23 +448,10 @@ describe('casparV2Graphics', () => {
 		const pgmClip2 = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer2)
 
 		expect(pgmClip2).toBeUndefined()
-		expect(ledLoop?.enable).toEqual({ while: 1 })
-		expect(ledLoop?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'loops/bg_loop',
-			loop: true,
-		})
-		// No look feed inputs configured: the NDI feed has no static camera under it,
-		// so each look slot keeps the bg_loop underlay.
-		for (const lookLoop of [lookALoop, lookBLoop]) {
-			expect(lookLoop?.content).toMatchObject({
-				deviceType: TSR.DeviceType.CASPARCG,
-				type: TSR.TimelineContentTypeCasparCg.MEDIA,
-				file: 'loops/bg_loop',
-				loop: true,
-			})
-		}
+		// Every on-screen element comes from an editorial piece: no baseline bg_loop anywhere.
+		expect(ledLoop).toBeUndefined()
+		expect(lookALoop).toBeUndefined()
+		expect(lookBLoop).toBeUndefined()
 		// Phase-locked db_loop runs on both slots at opacity 0.
 		for (const layer of [CasparCGLayers.CasparCGPgmDoubleBoxLoop, CasparCGLayers.CasparCGPgmDoubleBoxLoopB]) {
 			expect(timeline.find((obj) => obj.layer === layer)?.content).toMatchObject({

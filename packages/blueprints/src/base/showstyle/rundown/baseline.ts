@@ -27,9 +27,6 @@ import {
 	getVmixLookInput,
 } from '../helpers/visionMixer.js'
 
-/** Caspar PLAY path (no extension) for the LED background loop on clip layer 110. */
-export const LED_BACKGROUND_LOOP_FILE = 'loops/bg_loop'
-
 // Defined in helpers/countupReveal.ts so countupReveal does not have to import
 // baseline (baseline → pgmLook → countupReveal would form a module cycle).
 export { PGM_COUNTUP_FILE } from '../helpers/countupReveal.js'
@@ -42,27 +39,9 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 		timelineObjects: [
 			...getVMixBaseline(config),
 
-			literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-				id: '',
-				enable: { while: 1 },
-				priority: 0,
-				layer: CasparCGLayers.CasparCGClipPlayer1,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-
-					file: LED_BACKGROUND_LOOP_FILE,
-					loop: true,
-				},
-			}),
-
 			// Look channels stay transparent (the camera lives on the vMix look inputs) —
-			// no bg_loop; instead both slots run a phase-locked opacity-0 db_loop so
-			// DoubleBox takes reveal, never restart, the frame.
-			// Exception — vMix without look feed inputs: there is no static camera under
-			// the NDI feed on the look input, so a transparent channel shows black. Keep
-			// the bg_loop underlay per slot without a feed input so an unwiped VT/VO has
-			// a visible picture until its clip feed is up.
+			// no bg_loop; both slots run a phase-locked opacity-0 db_loop (invisible,
+			// structural) so DoubleBox takes reveal, never restart, the frame.
 			...([CasparCGLayers.CasparCGPgmDoubleBoxLoop, CasparCGLayers.CasparCGPgmDoubleBoxLoopB] as const).map(
 				(layer) =>
 					literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
@@ -79,31 +58,9 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 						},
 					})
 			),
-			...(
-				[
-					{ layer: CasparCGLayers.CasparCGLookBgLoop, slot: 'A' },
-					{ layer: CasparCGLayers.CasparCGLookBgLoopB, slot: 'B' },
-				] as const
-			)
-				.filter(({ slot }) => getVmixLookFeedInput(config, slot) === 0)
-				.map(({ layer }) =>
-					literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-						id: '',
-						enable: { while: 1 },
-						priority: 0,
-						layer,
-						content: {
-							deviceType: TSR.DeviceType.CASPARCG,
-							type: TSR.TimelineContentTypeCasparCg.MEDIA,
-							file: LED_BACKGROUND_LOOP_FILE,
-							loop: true,
-						},
-					})
-				),
 			// Studio calibration until the first Take — rehearsal only
 			// (`.rundown_rehersal` class on the core rundown_status object).
-			// On air the LED keeps bg_loop and look B stays
-			// bg_loop. Killed at first Take by the per-part OutOnRundownEnd
+			// Killed at first Take by the per-part OutOnRundownEnd
 			// EMPTY (createStudioCalibrationClearPiece). LED gets the
 			// presenter-alignment test frame; the on-air look channel (B)
 			// gets the DoubleBox frame so framing can be checked live on PGM.
@@ -218,7 +175,7 @@ function getVMixProgramBaseline(config: StudioConfig): TimelineBlueprintExt[] {
 			// is inside the feed, so the frame keys the camera into the window (Cam1
 			// under db_loop). Any Take that claims look B replaces this baseline
 			// INPUT object, clearing the calibration layer. On air the monoscope
-			// must never show: only bg_loop until the first Take.
+			// must never show on air.
 			if (cameraInput > 0 && slot === 'B') {
 				const rehearsalLayers: TSR.VMixLayers = { ...layers }
 				rehearsalLayers[1] = {

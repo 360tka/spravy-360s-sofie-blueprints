@@ -492,12 +492,13 @@ describe('vMix studio beds + DoubleBox background (smoke rundown)', () => {
 		expect(bedPieces.every((piece) => piece.lifespan === PieceLifespan.OutOnRundownEnd)).toBe(true)
 	})
 
-	it('carries only the two editorial LED Background switches across the smoke rundown', () => {
+	it('carries only the three editorial LED Background pieces across the smoke rundown', () => {
 		const ledPieces = parts.flatMap(({ pieces }) =>
 			pieces.filter((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))
 		)
 
 		expect(ledPieces.map((piece) => piece.externalId)).toEqual([
+			'part-headlines-1-headline1-ledbg',
 			'part-tema-1-1-ilu-fico-tarabu-ledbg',
 			'part-outro-1-ilu-av-zo-ledbg',
 		])

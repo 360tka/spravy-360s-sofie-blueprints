@@ -8,7 +8,7 @@ import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers
 import { DEFAULT_BG_LOOP_FILE } from './clips.js'
 import { createMediaFileExpectedPackage } from './mediaPackages.js'
 
-/** Same media as LED baseline `LED_BACKGROUND_LOOP_FILE` — import clips, not baseline (cycle). */
+/** Same media as the editorial LED `bg-loop` piece (`DEFAULT_BG_LOOP_FILE`). */
 export const FULL_BG_LOOP_FILE = DEFAULT_BG_LOOP_FILE
 
 /**

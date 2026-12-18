@@ -40,7 +40,7 @@ export interface ClipProps {
 	volume?: number
 }
 
-/** Same path as baseline `LED_BACKGROUND_LOOP_FILE`. Do not import baseline here (webpack CJS cycle). */
+/** Caspar PLAY path (no extension) of the `bg_loop` media used by editorial `bg-loop` pieces. */
 export const DEFAULT_BG_LOOP_FILE = 'loops/bg_loop'
 
 /** Fallback wipe length when RE leaves duration empty/0 (full stinger overlay). */
@@ -369,7 +369,7 @@ export function getClipPlayerInput(config: StudioConfig): VmixInputConfig | unde
 
 /**
  * Editorial VT / VO / SYN / fullscreen graphics play on the look channels' clip layer
- * (CasparCGClipPlayer2 → BG A/B). That keeps LED ClipPlayer1 free for the baseline
+ * (CasparCGClipPlayer2 → BG A/B). That keeps LED ClipPlayer1 free for the editorial
  * `bg_loop` so the wall loop is never displaced by a story clip.
  */
 export function getEditorialClipCasparLayer(_config: StudioConfig): CasparCGLayers {
