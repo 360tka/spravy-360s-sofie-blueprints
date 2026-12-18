@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { ICommonContext } from '@sofie-automation/blueprints-integration'
+import { ICommonContext, PieceLifespan } from '@sofie-automation/blueprints-integration'
 
-import {
-	createLedBgLoopZoomPiece,
-	segmentUsesLedBgLoopZoom,
-	UNDER_DB_LOOP_FILE,
-} from '../base/showstyle/helpers/ledBgLoopZoom.js'
+import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
+import { resolveWipeAirCutMs } from '../base/showstyle/helpers/clips.js'
 import {
 	createLedPodHeadlinePiece,
 	LED_POD_HEADLINE_FILE,
@@ -24,50 +21,73 @@ import {
 	smokeExportToIngestSegment,
 } from './helpers/smokeRundownIngest.js'
 
-describe('segmentUsesLedBgLoopZoom', () => {
-	it('matches smoke segment ids and section display-name tokens', () => {
-		expect(segmentUsesLedBgLoopZoom({ externalId: 'seg-tema-1', name: 'Obchodný register' })).toBe(true)
-		expect(segmentUsesLedBgLoopZoom({ externalId: 'seg-sjv', name: 'SPRÁVY JEDNOU VETOU' })).toBe(true)
-		expect(segmentUsesLedBgLoopZoom({ externalId: 'seg-sport', name: 'ŠPORT' })).toBe(true)
-		expect(segmentUsesLedBgLoopZoom({ name: 'ŠPORT' })).toBe(true)
-		expect(segmentUsesLedBgLoopZoom({ name: 'sport' })).toBe(true)
+function generateSmokeSegment(segmentId: string, stripLedPieces = false) {
+	const exportData = loadSmokeRundownExport()
+	if (stripLedPieces) {
+		exportData.pieces = exportData.pieces.filter((piece) => piece.pieceType !== 'bg-loop')
+	}
+	const ingest = smokeExportToIngestSegment(exportData, segmentId)
+	const intermediate = convertIngestData(mockIngestContext, ingest)
+	return generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+}
+
+describe('editorial LED Background pieces', () => {
+	it('plays the explicit DoubleBox LED loop as a sticky infinite on LED ClipPlayer1', () => {
+		const generated = generateSmokeSegment('seg-tema-1')
+		const doublebox = generated.parts.find((part) => part.part.externalId === 'part-tema-1-1-ilu-fico-tarabu')
+		const led = doublebox?.pieces.find((piece) => piece.externalId === 'part-tema-1-1-ilu-fico-tarabu-ledbg')
+
+		expect(led).toBeDefined()
+		expect(led?.sourceLayerId).toBe(SourceLayer.LedBgLoopZoom)
+		expect(led?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
+		expect(led?.enable).toMatchObject({
+			start: resolveWipeAirCutMs({ cutPoint: 420 }, 2500, 'wipes/wipe'),
+		})
+		expect((led?.enable as { duration?: number } | undefined)?.duration).toBeUndefined()
+		expect(led?.postrollDuration ?? 0).toBe(0)
+		expect(led?.content.timelineObjects?.[0]).toMatchObject({
+			enable: { start: 0 },
+			layer: CasparCGLayers.CasparCGClipPlayer1,
+			content: {
+				file: 'loops/under_db_loop',
+				loop: true,
+			},
+		})
+		expect(led?.expectedPackages?.[0]?.content).toMatchObject({
+			filePath: 'loops/under_db_loop.mov',
+		})
 	})
 
-	it('does not match weather / Počasie (bg_loop returns to fullscreen from weather onward)', () => {
-		expect(segmentUsesLedBgLoopZoom({ externalId: 'seg-weather', name: 'POČASIE' })).toBe(false)
-		expect(segmentUsesLedBgLoopZoom({ name: 'Počasie' })).toBe(false)
-		// Recognized weather ids beat display-name tokens — `Počasie: šport` must
-		// keep the fullscreen loop even though `šport` is a zoom token.
-		expect(segmentUsesLedBgLoopZoom({ externalId: 'seg-weather', name: 'Počasie: šport' })).toBe(false)
+	it('does not repeat the LED piece inside the following SYN part', () => {
+		const generated = generateSmokeSegment('seg-tema-1')
+		const syn = generated.parts.find((part) => part.part.externalId === 'part-tema-1-2-syn-cluster-taraba')
+
+		expect(syn).toBeDefined()
+		expect(syn?.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))).toBe(false)
 	})
 
-	it('does not match Transport (sport as an interior substring)', () => {
-		expect(segmentUsesLedBgLoopZoom({ externalId: 'seg-transport', name: 'Transport' })).toBe(false)
-		expect(segmentUsesLedBgLoopZoom({ name: 'Transport' })).toBe(false)
-		expect(segmentUsesLedBgLoopZoom({ name: 'Motorsport' })).toBe(false)
-	})
+	it('plays the explicit zaver LED loop at the closing part', () => {
+		const generated = generateSmokeSegment('seg-outro')
+		const zaver = generated.parts.find((part) => part.part.externalId === 'part-outro-1-ilu-av-zo')
+		const led = zaver?.pieces.find((piece) => piece.externalId === 'part-outro-1-ilu-av-zo-ledbg')
 
-	it('skips outro / tip style segments', () => {
-		expect(segmentUsesLedBgLoopZoom({ externalId: 'seg-outro', name: 'ZÁVER + AVIZO' })).toBe(false)
-		expect(segmentUsesLedBgLoopZoom({ name: 'HEADLINES' })).toBe(false)
-	})
-})
-
-describe('under_db_loop piece', () => {
-	it('plays the pre-rendered DoubleBox loop on LED ClipPlayer1 and expects the media package', () => {
-		const context = {
-			getHashId: (value: string) => value,
-		} as unknown as ICommonContext
-		const piece = createLedBgLoopZoomPiece(context, hybridCasparConfig, 'part-tema-1')
-		const media = piece.content.timelineObjects?.[0]
-		expect(media?.layer).toBe(CasparCGLayers.CasparCGClipPlayer1)
-		expect(media?.content).toMatchObject({
-			file: UNDER_DB_LOOP_FILE,
+		expect(led).toBeDefined()
+		expect(led?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
+		expect(led?.content.timelineObjects?.[0]?.content).toMatchObject({
+			file: 'loops/zaver_loop',
 			loop: true,
 		})
-		expect(piece.expectedPackages?.[0]?.content).toMatchObject({
-			filePath: `${UNDER_DB_LOOP_FILE}.mov`,
-		})
+	})
+
+	it('emits no LED Background pieces from segment names or look types when none are editorially present', () => {
+		for (const segmentId of ['seg-tema-1', 'seg-outro']) {
+			const generated = generateSmokeSegment(segmentId, true)
+			expect(
+				generated.parts.some((part) =>
+					part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))
+				)
+			).toBe(false)
+		}
 	})
 })
 

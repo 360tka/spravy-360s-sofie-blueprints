@@ -2077,8 +2077,8 @@ describe('pgmLook look-kind channels + route', () => {
 				.flatMap((piece) => piece.content.timelineObjects ?? [])
 				.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
 		).toBe(true)
-		expect(db?.pieces.some((piece) => piece.externalId.endsWith('_led_bg_zoom'))).toBe(true)
-		expect(syn?.pieces.some((piece) => piece.externalId.endsWith('_led_bg_zoom'))).toBe(true)
+		expect(db?.pieces.some((piece) => piece.externalId === 'part-tema-1-1-ilu-fico-tarabu-ledbg')).toBe(true)
+		expect(syn?.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))).toBe(false)
 
 		const sjv = gen('seg-sjv')
 		const sjvSyn = sjv.parts.find((part) => part.part.externalId === 'part-sjv-1-litva')

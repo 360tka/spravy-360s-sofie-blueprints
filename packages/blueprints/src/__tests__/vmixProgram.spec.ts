@@ -30,6 +30,7 @@ import {
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
 	vmixOutgoingOffAirMs,
+	vmixProgramCutMs,
 	vmixStingerForWipeFile,
 } from '../base/showstyle/helpers/visionMixer.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
@@ -477,6 +478,30 @@ describe('vMix studio beds + DoubleBox background (smoke rundown)', () => {
 		)
 		expect(bedPieces.map((piece) => piece.name)).toEqual(['BG music A', 'BG music C'])
 		expect(bedPieces.every((piece) => piece.lifespan === PieceLifespan.OutOnRundownEnd)).toBe(true)
+	})
+
+	it('carries only the two editorial LED Background switches across the smoke rundown', () => {
+		const ledPieces = parts.flatMap(({ pieces }) =>
+			pieces.filter((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))
+		)
+
+		expect(ledPieces.map((piece) => piece.externalId)).toEqual([
+			'part-tema-1-1-ilu-fico-tarabu-ledbg',
+			'part-outro-1-ilu-av-zo-ledbg',
+		])
+		expect(ledPieces.every((piece) => piece.lifespan === PieceLifespan.OutOnRundownEnd)).toBe(true)
+	})
+
+	it('starts the editorial LED Background piece at the vMix stinger cut', () => {
+		const doublebox = parts.find(({ externalId }) => externalId === 'part-tema-1-1-ilu-fico-tarabu')
+		const led = doublebox?.pieces.find((piece) => piece.externalId === 'part-tema-1-1-ilu-fico-tarabu-ledbg')
+
+		expect(led?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
+		expect(led?.enable).toMatchObject({
+			start: vmixProgramCutMs(vmixStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS),
+		})
+		expect((led?.enable as { duration?: number } | undefined)?.duration).toBeUndefined()
+		expect(led?.content.timelineObjects?.[0]?.enable).toMatchObject({ start: 0 })
 	})
 
 	it('db_loop layers only carry phase-locked loops/db_loop objects (never EMPTY / paused)', () => {

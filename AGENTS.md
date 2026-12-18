@@ -65,6 +65,7 @@ CI (`.github/workflows/node.yaml`): PRs run typecheck/lint/test only (no `yarn b
 - **Docs base path**: Docusaurus is configured with `baseUrl: /sofie-demo-blueprints/`. The dev server homepage is at `http://localhost:3030/sofie-demo-blueprints/`, not `http://localhost:3030/`.
 - **Blueprint upload to Sofie**: `yarn watch-sync-local` and `yarn build-sync-local` POST bundles to `http://127.0.0.1:3000`. Sofie Core must be running separately for those commands to succeed.
 - **`yarn dist` runs tests first**: The blueprints `dist` script runs `yarn test` before building bundles.
+- **After a local build, run source tests explicitly**: `yarn test` can also pick up compiled `dist/src` specs and fail on megarepo asset paths. Use `cd packages/blueprints && yarn vitest --run src/__tests__/*.spec.ts` for the source-only suite.
 - **Peer dependency warnings** on `yarn install` (TypeScript version, docs eslint) are expected and do not block builds.
 
 ### External services (not in this repo)

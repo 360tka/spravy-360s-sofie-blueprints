@@ -35,7 +35,7 @@ export enum SourceLayer {
 	 */
 	FullBgLoop = 'full_bg_loop',
 	/**
-	 * LED `bg_loop` tema zoom (FILL+CROP on ClipPlayer1) during tema / SJV / ŠPORT / Počasie.
+	 * Editorial LED background loop on ClipPlayer1 — sticky until the next LED Background piece.
 	 */
 	LedBgLoopZoom = 'led_bg_loop_zoom',
 	/**
