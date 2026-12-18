@@ -449,7 +449,7 @@ export function findMainVideoObject(objects: SomeObject[]): VideoObject | undefi
 function layeredVideoSourceLayer(playLayer: VideoPlayLayer): SourceLayer {
 	if (playLayer === 'wipe') return SourceLayer.PgmWipe
 	if (playLayer === 'effects') return SourceLayer.PgmIntro
-	return SourceLayer.VT
+	return SourceLayer.LedBgLoopZoom
 }
 
 function layeredVideoCasparLayer(playLayer: VideoPlayLayer): CasparCGLayers {
@@ -684,14 +684,14 @@ export function parseLayeredVideosFromObjects(
 				? `${isOutroVideoObject(object, fileName) ? 'Outro' : 'Intro'} | ${fileName}`
 				: playLayer === 'wipe'
 					? `Wipe${transitionLabel ? ` · ${transitionLabel}` : ''} | ${fileName}`
-					: `BG loop | ${fileName}`
+					: `LED Background | ${fileName}`
 
 		// Wipes are short PGM transitions: never leave an open-ended piece covering the wipe layer.
 		// Outro holds last frame for the rundown — do not end the piece when the mov ends.
 		// Always resolve wipe duration through resolveWipeDurationMs so themed caps apply even
 		// when RE/ingest supplies a positive duration (e.g. 2500 on wipe_sport).
 		const enableDuration =
-			playLayer === 'effects' && isOutroVideoObject(object, fileName)
+			playLayer === 'background' || (playLayer === 'effects' && isOutroVideoObject(object, fileName))
 				? undefined
 				: playLayer === 'wipe'
 					? resolveWipeDurationMs(object.duration > 0 ? object.duration : undefined, fileName)

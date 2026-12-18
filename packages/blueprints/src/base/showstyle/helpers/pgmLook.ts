@@ -3643,12 +3643,8 @@ export function applyLookMediaPostroll(pieces: IBlueprintPiece[], postrollMs: nu
 		// part's media — holding them past the take would shadow the incoming
 		// part's own objects on the same layers.
 		if (piece.sourceLayerId === (SourceLayer.LookIdlePreview as string)) continue
-		// LED tema-zoom rides the transition too — an outgoing zoomed `bg_loop`
-		// must survive until the cut, not snap to fullscreen at the wipe start.
-		if (piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string)) {
-			piece.postrollDuration = Math.max(piece.postrollDuration ?? 0, minPostroll)
-			continue
-		}
+		// LED Background is already infinite; it needs no postroll to survive a Take.
+		if (piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string)) continue
 		const objects = piece.content.timelineObjects ?? []
 		const keepPicture = objects.some((obj) => {
 			const layer = String(obj.layer)
@@ -3740,20 +3736,18 @@ export function raiseLookMediaPostrollForCrossSegmentWipe(
 }
 
 /**
- * LED `bg_loop` tema-zoom pieces ({@link SourceLayer.LedBgLoopZoom}) switch at
- * `wipeCutPointMs` — the move must land with the picture cut, not at Take while
- * the sting is still open. Zoom pieces are attached after finalize, so callers
- * pass the route-flip time read back off the generated route object.
+ * Editorial LED Background pieces ({@link SourceLayer.LedBgLoopZoom}) switch at
+ * `wipeCutPointMs` — the loop change must land with the picture cut, not at
+ * Take while the sting is still open. Pieces are attached after finalize, so
+ * callers pass the route-flip time read back off the generated route object.
  */
 export function delayLedBgLoopZoomToWipeCut(pieces: IBlueprintPiece[], wipeCutPointMs: number): void {
 	if (wipeCutPointMs <= 0) return
 	for (const piece of pieces) {
 		if (piece.sourceLayerId !== (SourceLayer.LedBgLoopZoom as string)) continue
-		for (const obj of piece.content.timelineObjects ?? []) {
-			const content = obj.content as { type?: string; file?: string }
-			if (!isCasparMedia(content) || content.file === 'EMPTY') continue
-			shiftEnableStartIfAtTake(obj, wipeCutPointMs)
-		}
+		// Infinite overwrite ordering is keyed on piece.enable.start. Keep the media at
+		// 0 inside the piece so it does not get delayed twice by the piece-group offset.
+		shiftEnableStartIfAtTake(piece, wipeCutPointMs)
 	}
 }
 

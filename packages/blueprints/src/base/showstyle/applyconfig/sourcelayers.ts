@@ -122,8 +122,8 @@ export function getSourceLayer(): ISourceLayer[] {
 			_id: SourceLayer.LedBgLoopZoom,
 			type: SourceLayerType.GRAPHICS,
 			_rank: 209,
-			name: 'LED bg_loop zoom',
-			abbreviation: 'LedZ',
+			name: 'LED Background',
+			abbreviation: 'LED',
 			isHidden: true,
 		},
 		{
