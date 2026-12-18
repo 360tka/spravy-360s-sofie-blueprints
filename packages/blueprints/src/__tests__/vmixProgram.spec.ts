@@ -1060,6 +1060,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 					inserted.push(piece)
 					return {}
 				},
+				updatePartInstance: async () => ({}),
 				logWarning: () => undefined,
 			} as never,
 			config
@@ -1067,7 +1068,13 @@ describe('vMix feed mode (look feed inputs)', () => {
 		const repairedPieces = wrong.pieces.map((piece, index) => {
 			const id = pieceInstanceIdForTest(wrong.pieces, piece, index)
 			const update = updates.find((candidate) => candidate.id === id)
-			return update ? ({ ...piece, content: update.piece.content } as IBlueprintPiece) : piece
+			return update
+				? ({
+						...piece,
+						content: update.piece.content,
+						privateData: update.piece.privateData,
+					} as IBlueprintPiece)
+				: piece
 		})
 		repairedPieces.push(...inserted)
 		return { repaired, pieces: repairedPieces, objects: objectsOf(repairedPieces) }
@@ -1101,6 +1108,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 					inserted.push(piece)
 					return {}
 				},
+				updatePartInstance: async () => ({}),
 				logWarning: (message: string) => warnings.push(message),
 			} as never,
 			feedConfig
@@ -1225,7 +1233,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 		).toBe(true)
 	})
 
-	it('rolls back retargeted pieces when a runtime update fails', async () => {
+	it('restores retargeted pieces and blocks Take when a runtime update fails', async () => {
 		const wrong = isolatedWipePartOnLook(LOOK_A_INPUT)
 		expect(wrong).toBeDefined()
 		if (!wrong) return
@@ -1235,36 +1243,180 @@ describe('vMix feed mode (look feed inputs)', () => {
 			piece,
 		}))
 		const originalContents = new Map(instances.map((instance) => [instance._id, instance.piece.content]))
+		const originalPrivateData = new Map(instances.map((instance) => [instance._id, instance.piece.privateData]))
 		const appliedContents = new Map<string, IBlueprintPiece['content']>()
+		const appliedPrivateData = new Map<string, IBlueprintPiece['privateData']>()
 		const inserted: IBlueprintPiece[] = []
+		const invalidReasons: unknown[] = []
+		const warnings: string[] = []
+		const events: string[] = []
 		let updateCalls = 0
 
-		await expect(
-			ensureNextWipeUsesIdleLookSlot(
-				{
-					getPartInstance: async () => ({ part }),
-					getPieceInstances: async () => instances,
-					updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
-						updateCalls++
-						if (updateCalls === 2) throw new Error('update failed')
-						if (piece.content) appliedContents.set(id, piece.content)
-						return {}
-					},
-					insertPiece: async (_part: 'next', piece: IBlueprintPiece) => {
-						inserted.push(piece)
-						return {}
-					},
-					logWarning: () => undefined,
-				} as never,
-				feedConfig
-			)
-		).rejects.toThrow('update failed')
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async () => ({ part }),
+				getPieceInstances: async () => instances,
+				updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+					events.push('piece')
+					updateCalls++
+					if (updateCalls === 2) throw new Error('update failed')
+					if (piece.content) appliedContents.set(id, piece.content)
+					if ('privateData' in piece) appliedPrivateData.set(id, piece.privateData)
+					return {}
+				},
+				insertPiece: async (_part: 'next', piece: IBlueprintPiece) => {
+					inserted.push(piece)
+					return {}
+				},
+				updatePartInstance: async (
+					_part: 'next',
+					_props: unknown,
+					instanceProps: { invalidReason?: unknown }
+				) => {
+					events.push('block')
+					invalidReasons.push(instanceProps?.invalidReason)
+					return {}
+				},
+				logWarning: (message: string) => warnings.push(message),
+				logError: () => undefined,
+			} as never,
+			feedConfig
+		)
 
+		expect(repaired).toBe(false)
 		expect(updateCalls).toBeGreaterThan(2)
 		for (const [id, content] of appliedContents) {
 			expect(content).toBe(originalContents.get(id))
+			expect(appliedPrivateData.get(id)).toBe(originalPrivateData.get(id))
+			expect(
+				(appliedPrivateData.get(id) as Record<string, unknown> | undefined)?.vmixLookSlotRepair
+			).toBeUndefined()
 		}
 		expect(inserted).toEqual([])
+		expect(invalidReasons).toHaveLength(1)
+		expect((invalidReasons[0] as { key?: string } | undefined)?.key).toBe(
+			'vMix look-slot repair is incomplete; re-select this part before taking it'
+		)
+		expect(events[0]).toBe('block')
+		expect(events.indexOf('piece')).toBeGreaterThan(0)
+		expect(warnings.some((message) => message.includes('original pieces were restored'))).toBe(true)
+	})
+
+	it('restores an unrelated invalidReason after a successful repair', async () => {
+		const wrong = isolatedWipePartOnLook(LOOK_A_INPUT)
+		expect(wrong).toBeDefined()
+		if (!wrong) return
+		const part = { externalId: wrong.externalId, title: 'Invalid wrongly slotted next' } as IBlueprintPart
+		const unrelatedInvalidReason = { key: 'editorial_invalid', args: { detail: 'missing media' } }
+		const instances = wrong.pieces.map((piece, index) => ({
+			_id: pieceInstanceIdForTest(wrong.pieces, piece, index),
+			piece,
+		}))
+		const invalidReasonUpdates: unknown[] = []
+
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async () => ({ part, invalidReason: unrelatedInvalidReason }),
+				getPieceInstances: async () => instances,
+				updatePieceInstance: async () => ({}),
+				insertPiece: async () => ({}),
+				updatePartInstance: async (
+					_part: 'next',
+					_props: unknown,
+					instanceProps: { invalidReason?: unknown }
+				) => {
+					invalidReasonUpdates.push(instanceProps?.invalidReason)
+					return {}
+				},
+				logWarning: () => undefined,
+				logError: () => undefined,
+			} as never,
+			feedConfig
+		)
+
+		expect(repaired).toBe(true)
+		expect(invalidReasonUpdates).toHaveLength(2)
+		expect(invalidReasonUpdates[0]).toMatchObject({
+			key: 'vMix look-slot repair is incomplete; re-select this part before taking it',
+			args: { originalInvalidReason: unrelatedInvalidReason },
+		})
+		expect(invalidReasonUpdates[1]).toBe(unrelatedInvalidReason)
+	})
+
+	it('resumes a partially committed repair instead of swapping repaired pieces back', async () => {
+		const wrong = isolatedWipePartOnLook(LOOK_A_INPUT)
+		expect(wrong).toBeDefined()
+		if (!wrong) return
+		const fullyRepaired = await repairWrongPartForTest(wrong, feedConfig)
+		expect(fullyRepaired.repaired).toBe(true)
+		const programIndex = wrong.pieces.findIndex((piece) => programObjects([piece]).length > 0)
+		expect(programIndex).toBeGreaterThanOrEqual(0)
+		const partialPieces = wrong.pieces.map((piece, index) =>
+			index === programIndex ? fullyRepaired.pieces[index] : piece
+		)
+		expect(programObjects(partialPieces)[0].content.input).toBe(LOOK_B_INPUT)
+
+		const part = { externalId: wrong.externalId, title: 'Partially repaired next' } as IBlueprintPart
+		const invalidReason = {
+			key: 'vMix look-slot repair is incomplete; re-select this part before taking it',
+		}
+		const currentInstances = wrong.pieces.map((piece, index) => ({ _id: `current-${index}`, piece }))
+		const nextInstances = partialPieces.map((piece, index) => ({ _id: `next-${index}`, piece }))
+		const updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }> = []
+		const invalidReasonUpdates: unknown[] = []
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async (which: 'current' | 'next') =>
+					which === 'next' ? { part, invalidReason } : { part },
+				getPieceInstances: async (which: 'current' | 'next') =>
+					which === 'current' ? currentInstances : nextInstances,
+				updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+					updates.push({ id, piece })
+					return {}
+				},
+				insertPiece: async () => ({}),
+				updatePartInstance: async (
+					_part: 'next',
+					_props: unknown,
+					instanceProps: { invalidReason?: unknown }
+				) => {
+					invalidReasonUpdates.push(instanceProps?.invalidReason)
+					return {}
+				},
+				logWarning: () => undefined,
+				logError: () => undefined,
+			} as never,
+			feedConfig
+		)
+
+		expect(repaired).toBe(true)
+		expect(updates.length).toBeGreaterThan(0)
+		expect(updates.some((update) => update.id === `next-${programIndex}`)).toBe(false)
+		expect(invalidReasonUpdates).toContain(undefined)
+
+		const repairedPieces = partialPieces.map((piece, index) => {
+			const update = updates.find((candidate) => candidate.id === `next-${index}`)
+			return update
+				? ({
+						...piece,
+						content: update.piece.content,
+						privateData: update.piece.privateData,
+					} as IBlueprintPiece)
+				: piece
+		})
+		const clipB = String(getLookLayers('B').clip)
+		const iluB = String(getLookLayers('B').ilu)
+		const liveMedia = objectsOf(repairedPieces).filter((obj) => {
+			const media = obj.content as TSR.TimelineContentCCGMedia | undefined
+			return (
+				media?.type === TSR.TimelineContentTypeCasparCg.MEDIA &&
+				!!media.file &&
+				media.file !== 'EMPTY' &&
+				[clipB, iluB].includes(String(obj.layer))
+			)
+		})
+		expect(liveMedia.length).toBeGreaterThan(0)
+		expect(programObjects(repairedPieces)[0].content.input).toBe(LOOK_B_INPUT)
 	})
 
 	it('creates missing outgoing clip and ILU clears at vMix compose priority', async () => {
@@ -1486,6 +1638,216 @@ describe('vMix feed mode (look feed inputs)', () => {
 		).toBe(true)
 	})
 
+	it('moves raw-camera hard-cut outgoing cleanup onto the actual live look slot', async () => {
+		const offAirMs = vmixOutgoingOffAirMs(feedConfig, false, LOOK_HARD_CUT_KEEPALIVE_MS)
+		const emptyMedia = (layer: string, start: number, duration?: number) =>
+			({
+				id: '',
+				enable: { start, ...(duration === undefined ? {} : { duration }) },
+				layer,
+				priority: 1,
+				content: {
+					deviceType: TSR.DeviceType.CASPARCG,
+					type: TSR.TimelineContentTypeCasparCg.MEDIA,
+					file: 'EMPTY',
+				},
+			}) as TimelineBlueprintExt
+		const emptyInput = (layer: VMixLayers, start: number) =>
+			({
+				id: '',
+				enable: { start },
+				layer,
+				priority: 1,
+				content: {
+					deviceType: TSR.DeviceType.VMIX,
+					type: TSR.TimelineContentTypeVMix.INPUT,
+					layers: {},
+				},
+			}) as TimelineBlueprintExt
+		const programPiece = (input: number, externalId: string, start = 0) =>
+			({
+				enable: { start: 0 },
+				externalId,
+				name: 'PROGRAM',
+				lifespan: PieceLifespan.WithinPart,
+				sourceLayerId: SourceLayer.PgmRoute,
+				outputLayerId: 'pgm',
+				content: {
+					timelineObjects: [
+						{
+							id: '',
+							enable: { start },
+							layer: VMixLayers.VMixMeProgram,
+							priority: 1,
+							content: {
+								deviceType: TSR.DeviceType.VMIX,
+								type: TSR.TimelineContentTypeVMix.PROGRAM,
+								input,
+								transition: { effect: TSR.VMixTransitionType.Cut, duration: 0 },
+							},
+						},
+					],
+				},
+			}) as IBlueprintPiece
+
+		const currentPart = { externalId: 'current-look-b', title: 'Current look B' } as IBlueprintPart
+		const nextPart = { externalId: 'raw-camera-next', title: 'Raw camera next' } as IBlueprintPart
+		const currentPieces = [programPiece(LOOK_B_INPUT, 'current_program')]
+		const routePiece = programPiece(CAMERA_INPUT, 'raw_camera_program', LOOK_HARD_CUT_KEEPALIVE_MS)
+		routePiece.content.timelineObjects?.push({
+			id: '',
+			enable: { start: LOOK_HARD_CUT_KEEPALIVE_MS + 40 },
+			layer: VMixLayers.VMixMePreview,
+			priority: 1,
+			content: {
+				deviceType: TSR.DeviceType.VMIX,
+				type: TSR.TimelineContentTypeVMix.PREVIEW,
+				input: LOOK_A_INPUT,
+			},
+		})
+		const clearPiece = {
+			enable: { start: 0 },
+			externalId: 'raw_camera_clear',
+			name: 'Look CLEAR',
+			lifespan: PieceLifespan.WithinPart,
+			sourceLayerId: SourceLayer.PgmLayerClear,
+			outputLayerId: 'pgm',
+			content: {
+				timelineObjects: [
+					emptyMedia(String(getLookLayers('A').clip), offAirMs),
+					emptyMedia(String(getLookLayers('A').ilu), offAirMs),
+					emptyMedia(String(getLookLayers('A').lowerThird), LOOK_HARD_CUT_KEEPALIVE_MS),
+					emptyInput(VMixLayers.VMixLookInputA, offAirMs),
+					emptyMedia(String(getLookLayers('B').ilu), 0, 380),
+				],
+			},
+		} as IBlueprintPiece
+		const nextPieces = [routePiece, clearPiece]
+		const currentInstances = currentPieces.map((piece, index) => ({ _id: `current-${index}`, piece }))
+		const nextInstances = nextPieces.map((piece, index) => ({ _id: `next-${index}`, piece }))
+		const updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }> = []
+
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async (which: 'current' | 'next') => ({
+					part: which === 'current' ? currentPart : nextPart,
+				}),
+				getPieceInstances: async (which: 'current' | 'next') =>
+					which === 'current' ? currentInstances : nextInstances,
+				updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+					updates.push({ id, piece })
+					return {}
+				},
+				insertPiece: async () => ({}),
+				updatePartInstance: async () => ({}),
+				logWarning: () => undefined,
+				logError: () => undefined,
+			} as never,
+			feedConfig
+		)
+
+		expect(repaired).toBe(true)
+		expect(updates).toHaveLength(1)
+		expect(updates[0].id).toBe('next-1')
+		const objects = (updates[0].piece.content?.timelineObjects ?? []) as TimelineBlueprintExt[]
+		const emptyLayersAt = (start: number) =>
+			objects
+				.filter((obj) => {
+					if (Array.isArray(obj.enable) || obj.enable.start !== start) return false
+					const media = obj.content as TSR.TimelineContentCCGMedia
+					if (media.file === 'EMPTY') return true
+					const input = obj.content as TSR.TimelineContentVMixInput
+					return (
+						input.type === TSR.TimelineContentTypeVMix.INPUT && Object.keys(input.layers ?? {}).length === 0
+					)
+				})
+				.map((obj) => String(obj.layer))
+		expect(emptyLayersAt(offAirMs)).toEqual(
+			expect.arrayContaining([
+				String(getLookLayers('B').clip),
+				String(getLookLayers('B').ilu),
+				VMixLayers.VMixLookInputB,
+			])
+		)
+		expect(emptyLayersAt(offAirMs)).not.toContain(String(getLookLayers('A').clip))
+		expect(emptyLayersAt(LOOK_HARD_CUT_KEEPALIVE_MS)).toContain(String(getLookLayers('B').lowerThird))
+		// The authored start-of-Take ILU EMPTY sits on the slot that is actually
+		// live now — firing it at 0 would tear the outgoing picture ahead of the
+		// camera Cut, so it must be deferred to the off-air point.
+		expect(
+			objects.some(
+				(obj) =>
+					String(obj.layer) === String(getLookLayers('B').ilu) &&
+					!Array.isArray(obj.enable) &&
+					obj.enable.start === offAirMs &&
+					obj.enable.duration === 380
+			),
+			'early clears on the actually-live slot must hold until the off-air point'
+		).toBe(true)
+		const liveSlotLayers = new Set(Object.values<CasparCGLayers>(getLookLayers('B')).map(String))
+		expect(
+			objects.some(
+				(obj) =>
+					!Array.isArray(obj.enable) &&
+					obj.enable.start === 0 &&
+					liveSlotLayers.has(String(obj.layer)) &&
+					(obj.content as TSR.TimelineContentCCGMedia).file === 'EMPTY'
+			),
+			'no EMPTY may fire at Take start on the live slot in the repaired raw-camera part'
+		).toBe(false)
+		expect(programObjects(nextPieces)[0].content.input).toBe(CAMERA_INPUT)
+		const preview = objectsOf(nextPieces).find((obj) => obj.layer === VMixLayers.VMixMePreview)
+		expect((preview?.content as TSR.TimelineContentVMixPreview | undefined)?.input).toBe(LOOK_A_INPUT)
+
+		// Raw-camera cleanup is naturally idempotent and has no per-piece repair
+		// marker. A same-instance retry must still clear a repair Take block once
+		// there is nothing left to rewrite.
+		const repairedClearPiece = {
+			...clearPiece,
+			content: updates[0].piece.content as IBlueprintPiece['content'],
+		}
+		const retryInstances = [
+			{ _id: 'next-0', piece: routePiece },
+			{ _id: 'next-1', piece: repairedClearPiece },
+		]
+		const retryUpdates: unknown[] = []
+		const invalidReasonUpdates: unknown[] = []
+		const retryRepaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async (which: 'current' | 'next') =>
+					which === 'current'
+						? { part: currentPart }
+						: {
+								part: nextPart,
+								invalidReason: {
+									key: 'vMix look-slot repair is incomplete; re-select this part before taking it',
+								},
+							},
+				getPieceInstances: async (which: 'current' | 'next') =>
+					which === 'current' ? currentInstances : retryInstances,
+				updatePieceInstance: async (...args: unknown[]) => {
+					retryUpdates.push(args)
+					return {}
+				},
+				insertPiece: async () => ({}),
+				updatePartInstance: async (
+					_part: 'next',
+					_props: unknown,
+					instanceProps: { invalidReason?: unknown }
+				) => {
+					invalidReasonUpdates.push(instanceProps?.invalidReason)
+					return {}
+				},
+				logWarning: () => undefined,
+				logError: () => undefined,
+			} as never,
+			feedConfig
+		)
+		expect(retryRepaired).toBe(true)
+		expect(retryUpdates).toHaveLength(0)
+		expect(invalidReasonUpdates).toEqual([undefined])
+	})
+
 	it('retargets a pre-show wiped part against the baseline look-B program input', async () => {
 		const wrong = isolatedWipePartOnLook(LOOK_B_INPUT, true)
 		expect(wrong, 'smoke rundown needs a pre-seeded wiped look-B part').toBeDefined()
@@ -1506,6 +1868,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 					return {}
 				},
 				insertPiece: async () => ({}),
+				updatePartInstance: async () => ({}),
 				logWarning: () => undefined,
 			} as never,
 			feedConfig
@@ -1557,6 +1920,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 					return {}
 				},
 				insertPiece: async () => ({}),
+				updatePartInstance: async () => ({}),
 				logWarning: () => undefined,
 			} as never,
 			feedConfig
@@ -1564,6 +1928,78 @@ describe('vMix feed mode (look feed inputs)', () => {
 
 		expect(repaired).toBe(true)
 		expect(updates.some((update) => update.id === continuedId)).toBe(false)
+	})
+
+	it('ignores repair markers carried forward on continued infinite pieces', async () => {
+		const next = parts.find(
+			({ pieces }) =>
+				pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string)) &&
+				programObjects(pieces).some((obj) => obj.content.input === LOOK_A_INPUT)
+		)
+		expect(next).toBeDefined()
+		if (!next) return
+
+		const currentPieces = JSON.parse(JSON.stringify(next.pieces)) as IBlueprintPiece[]
+		for (const obj of objectsOf(currentPieces)) {
+			if (obj.layer === VMixLayers.VMixMeProgram) {
+				;(obj.content as TSR.TimelineContentVMixProgram).input = LOOK_B_INPUT
+			}
+		}
+		const nextPieces = JSON.parse(JSON.stringify(next.pieces)) as IBlueprintPiece[]
+		const continuedIndex = nextPieces.findIndex(
+			(piece) =>
+				piece.sourceLayerId !== (SourceLayer.PgmWipe as string) &&
+				(piece.content.timelineObjects ?? []).some((obj) => obj.layer === VMixLayers.VMixLookInputA)
+		)
+		expect(continuedIndex).toBeGreaterThanOrEqual(0)
+		const continuedPiece = nextPieces[continuedIndex]
+		nextPieces[continuedIndex] = {
+			...continuedPiece,
+			privateData: {
+				...(typeof continuedPiece.privateData === 'object' ? continuedPiece.privateData : {}),
+				vmixLookSlotRepair: { version: 1, from: 'B', to: 'A' },
+			},
+		}
+		const nextInstances = nextPieces.map((piece, index) => ({
+			_id: pieceInstanceIdForTest(nextPieces, piece, index),
+			piece,
+		}))
+		nextInstances[continuedIndex] = {
+			...nextInstances[continuedIndex],
+			infinite: {
+				infinitePieceId: 'stale-infinite-piece',
+				fromPreviousPart: true,
+				infiniteInstanceId: 'stale-infinite-instance',
+				infiniteInstanceIndex: 1,
+			},
+		} as (typeof nextInstances)[number]
+		const part = {
+			externalId: next.externalId,
+			title: 'Already idle with stale continued marker',
+		} as IBlueprintPart
+		const updates: unknown[] = []
+
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async () => ({ part }),
+				getPieceInstances: async (which: 'current' | 'next') =>
+					which === 'current'
+						? currentPieces.map((piece, index) => ({ _id: `current-${index}`, piece }))
+						: nextInstances,
+				updatePieceInstance: async (...args: unknown[]) => {
+					updates.push(args)
+					return {}
+				},
+				insertPiece: async () => ({}),
+				updatePartInstance: async () => ({}),
+				logWarning: () => undefined,
+				logError: () => undefined,
+			} as never,
+			feedConfig
+		)
+
+		expect(repaired).toBe(false)
+		expect(updates).toHaveLength(0)
 	})
 
 	it('leaves a wiped next part unchanged when it already targets the idle look input', async () => {
@@ -1596,6 +2032,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 					return {}
 				},
 				insertPiece: async () => ({}),
+				updatePartInstance: async () => ({}),
 				logWarning: () => undefined,
 			} as never,
 			feedConfig
