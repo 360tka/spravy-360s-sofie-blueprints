@@ -40,7 +40,6 @@ export enum CasparCGLayers {
 	CasparCGClipPlayer2 = 'casparcg_clip_player2',
 	/** Look B (BG channel B) fullscreen clip / SYN / weather (layer 111). */
 	CasparCGClipPlayer2B = 'casparcg_clip_player2_b',
-	CasparCGClipPlayerPreview = 'casparcg_clip_player_preview',
 	/** Headline ILU media framed with MIXER FILL — must not share ClipPlayer1 with the bg loop. */
 	CasparCGIluPlayer = 'casparcg_ilu_player',
 	/** LED pod underlay under headline ILU movs (`assets/pod_headline`, layer 112). */

@@ -87,19 +87,6 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 					loop: true,
 				},
 			}),
-			literal<TimelineBlueprintExt<TSR.TimelineContentCCGRoute>>({
-				id: '',
-				enable: { while: 1 },
-				priority: 0,
-				layer: CasparCGLayers.CasparCGClipPlayerPreview,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.ROUTE,
-
-					mappedLayer: CasparCGLayers.CasparCGClipPlayer1,
-					mode: 'BACKGROUND',
-				},
-			}),
 
 			...createDebugChannelLabelTimeline(config),
 

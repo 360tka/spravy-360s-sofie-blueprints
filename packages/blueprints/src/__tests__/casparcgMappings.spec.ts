@@ -105,16 +105,11 @@ describe('casparcgMappings', () => {
 		})
 	})
 
-	it('routes LED stack (graphics, preview, primary clip) to channel 1', () => {
+	it('routes LED stack (graphics, primary clip) to channel 1', () => {
 		expect(getMappingOptions(CasparCGLayers.CasparCGClipPlayer1)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
 			channel: 1,
 			layer: LedChannelLayers.ClipPlayer,
-		})
-		expect(getMappingOptions(CasparCGLayers.CasparCGClipPlayerPreview)).toEqual({
-			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 1,
-			layer: LedChannelLayers.ClipPreview,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsLowerThird)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,

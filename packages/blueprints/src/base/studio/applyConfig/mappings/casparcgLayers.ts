@@ -9,7 +9,6 @@ export const LedChannelLayers = {
 	AudioBed: 80,
 	/** Countup milestone ticks — beside the bed, never replacing it. */
 	AudioTick: 81,
-	ClipPreview: 100,
 	ClipPlayer: 110,
 	/**
 	 * Static pod underlay during headlines — above `bg_loop`, under ILU movs.
