@@ -9,7 +9,7 @@ import {
 } from '../../studio/applyConfig/mappings/casparcgLayers.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
 import { AudioSourceType, StudioConfig } from '../../studio/helpers/config.js'
-import { CasparCGLayers, SisyfosLayers } from '../../studio/layers.js'
+import { SisyfosLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { CameraProps, PartProps } from '../definitions/index.js'
 import { getAudioObjectOnLayer, getAudioPrimaryObject } from '../helpers/audio.js'
@@ -17,19 +17,13 @@ import { autoNextFromRe } from '../helpers/autoNext.js'
 import { parseClipsFromObjects, parseLayeredVideosFromObjects } from '../helpers/clips.js'
 import { parseConfig } from '../helpers/config.js'
 import { createDoubleBoxLoopPiece } from '../helpers/doubleboxLoop.js'
-import { createFullBgLoopPiece } from '../helpers/fullBgLoop.js'
 import { parseGraphicsFromObjects, partHasHeadlineIlu } from '../helpers/graphics.js'
 import { createHeadlineSfxPiece } from '../helpers/headlineSfx.js'
-import {
-	createLookCameraTimelineContent,
-	createVMixLookCameraTimelineObjects,
-	getPgmCameraProducer,
-	PgmCameraTimelineContent,
-} from '../helpers/pgmCamera.js'
+import { createVMixLookCameraTimelineObjects } from '../helpers/pgmCamera.js'
 import { finalizeHypercomposedPart, isDoubleBoxLook, LookSlot } from '../helpers/pgmLook.js'
 import { createScriptPiece } from '../helpers/script.js'
 import { getSourceInfoFromRaw } from '../helpers/sources.js'
-import { createVisionMixerObjects, usesVmixProgram } from '../helpers/visionMixer.js'
+import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
 
 /** True when this camera part should compose under the DoubleBox frame (not fullscreen). */
 export function partUsesDoubleBoxCamera(part: PartProps<CameraProps>): boolean {
@@ -37,37 +31,16 @@ export function partUsesDoubleBoxCamera(part: PartProps<CameraProps>): boolean {
 }
 
 /**
- * Look-CAM objects for a Camera part: on vMix studios this is the look-input camera
- * layer (plus the NDI feed layer) on `lookSlot`; on ATEM/Caspar it is the
- * `pgmCameraProducer` route with the mode's FILL.
+ * Look-CAM objects for a Camera part: the look-input camera layer (plus the NDI
+ * feed layer) on `lookSlot`, placed from the mode's Caspar FILL.
  */
 export function createPgmCameraTimelineObjects(
 	config: StudioConfig,
 	mode: 'fullscreen' | 'doublebox',
 	lookSlot: LookSlot = 'A'
 ): TimelineBlueprintExt[] {
-	const mixer =
-		mode === 'fullscreen'
-			? { fill: { ...PGM_FULLSCREEN_CAMERA_FILL }, opacity: 1 }
-			: {
-					// Cam sits under ILU (z-order) + db_loop cutouts; opacity restores the hidden rehearsal prewarm.
-					fill: { ...PGM_DOUBLEBOX_CAMERA_FILL },
-					opacity: 1,
-				}
-	if (usesVmixProgram(config)) return createVMixLookCameraTimelineObjects(config, mixer.fill, undefined, lookSlot)
-
-	const producer = getPgmCameraProducer(config)
-	if (!producer) return []
-
-	return [
-		literal<TimelineBlueprintExt<PgmCameraTimelineContent>>({
-			id: '',
-			enable: { start: 0 },
-			layer: CasparCGLayers.CasparCGPgmCamera,
-			priority: 1,
-			content: createLookCameraTimelineContent(config, producer, mixer),
-		}),
-	]
+	const fill = mode === 'fullscreen' ? { ...PGM_FULLSCREEN_CAMERA_FILL } : { ...PGM_DOUBLEBOX_CAMERA_FILL }
+	return createVMixLookCameraTimelineObjects(config, fill, undefined, lookSlot)
 }
 
 /** Generate a CAM part — fullscreen or DoubleBox look camera (+guest overlay) on the claimed slot. */
@@ -97,7 +70,7 @@ export function generateCameraPart(
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Camera),
 		content: {
 			timelineObjects: [
-				...createVisionMixerObjects(config, sourceInfo.input),
+				...createVMixTimelineObjects(sourceInfo.input),
 				...createPgmCameraTimelineObjects(config, doubleBox ? 'doublebox' : 'fullscreen', lookSlot),
 				audioTlObj,
 			],
@@ -120,9 +93,6 @@ export function generateCameraPart(
 	// Fullscreen cam gets companion bg_loop on the Full look clip layer (CSV: headlines / Privítanie).
 	if (doubleBox) {
 		pieces.push(createDoubleBoxLoopPiece(context, config, part.payload.externalId))
-	} else if (config.casparcg.hypercomposed && !usesVmixProgram(config)) {
-		// vMix look channels carry no bg_loop (weather keeps its own via wipe_pocasie).
-		pieces.push(createFullBgLoopPiece(context, config, part.payload.externalId))
 	}
 
 	if (partHasHeadlineIlu(part.objects)) {

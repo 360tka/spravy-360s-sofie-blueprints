@@ -2,24 +2,40 @@ import { BlueprintResultPart, IBlueprintPiece, PieceLifespan, TSR } from '@sofie
 
 import { VmixInputConfig } from '../../../$schemas/generated/main-studio-config.js'
 import { PartContext } from '../../../common/context.js'
-import { assertUnreachable, literal } from '../../../common/util.js'
+import { literal } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
-import { AudioSourceType, SourceType, VisionMixerDevice } from '../../studio/helpers/config.js'
-import { AtemLayers, VMixLayers } from '../../studio/layers.js'
+import { AudioSourceType, SourceType } from '../../studio/helpers/config.js'
+import { VMixLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { DVEProps, PartProps } from '../definitions/index.js'
 import { getAudioPrimaryObject } from '../helpers/audio.js'
 import { autoNextFromRe } from '../helpers/autoNext.js'
 import { getClipPlayerInput, parseClipsFromObjects, parseLayeredVideosFromObjects } from '../helpers/clips.js'
 import { parseConfig } from '../helpers/config.js'
-import { dveLayoutToContent, parseSuperSourceLayout, parseSuperSourceProps } from '../helpers/dve.js'
+import { dveLayoutToContent, parseSuperSourceLayout } from '../helpers/dve.js'
 import { parseGraphicsFromObjects } from '../helpers/graphics.js'
 import { createScriptPiece } from '../helpers/script.js'
 import { getSourceInfoFromRaw } from '../helpers/sources.js'
-import { createVisionMixerObjects } from '../helpers/visionMixer.js'
+import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
 
 const SUPER_SOURCE_LATENCY = 80
-const SUPER_SOURCE_INPUT = 6000
+
+function createVMixMultiViewObject(boxes: TSR.SuperSourceBox[]): TimelineBlueprintExt<TSR.TimelineContentVMixInput> {
+	return literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
+		id: '',
+		enable: { start: 0 },
+		priority: 1,
+		layer: VMixLayers.VMixDVEMultiView,
+		content: {
+			deviceType: TSR.DeviceType.VMIX,
+			type: TSR.TimelineContentTypeVMix.INPUT,
+			overlays: {
+				1: boxes[0]?.source ?? -1,
+				2: boxes[1]?.source ?? -1,
+			},
+		},
+	})
+}
 
 export function generateDVEPart(context: PartContext, part: PartProps<DVEProps>): BlueprintResultPart {
 	const config = parseConfig(context).studio
@@ -65,62 +81,10 @@ export function generateDVEPart(context: PartContext, part: PartProps<DVEProps>)
 		Object.values<VmixInputConfig>(config.vmixSources).find((source) => source.type === SourceType.MultiView)
 			?.input ?? -1
 	const dvePieceTimelineObjects: TimelineBlueprintExt[] = [
-		...createVisionMixerObjects(
-			config,
-			config.visionMixer.type === VisionMixerDevice.Atem ? SUPER_SOURCE_INPUT : vmixDVEInput,
-			SUPER_SOURCE_LATENCY
-		),
+		...createVMixTimelineObjects(vmixDVEInput, SUPER_SOURCE_LATENCY),
 		audioTlObj,
+		createVMixMultiViewObject(boxes),
 	]
-	if (config.visionMixer.type === VisionMixerDevice.Atem) {
-		dvePieceTimelineObjects.push(
-			literal<TimelineBlueprintExt<TSR.TimelineContentAtemSsrcProps>>({
-				id: '',
-				enable: { while: 1 },
-				priority: 1,
-				layer: AtemLayers.AtemSuperSourceProps,
-				content: {
-					deviceType: TSR.DeviceType.ATEM,
-					type: TSR.TimelineContentTypeAtem.SSRCPROPS,
-					ssrcProps: parseSuperSourceProps(context, part.payload),
-				},
-			}),
-
-			literal<TimelineBlueprintExt<TSR.TimelineContentAtemSsrc>>({
-				id: '',
-				enable: { start: 0 },
-				priority: 1,
-				layer: AtemLayers.AtemSuperSourceBoxes,
-				content: {
-					deviceType: TSR.DeviceType.ATEM,
-					type: TSR.TimelineContentTypeAtem.SSRC,
-
-					ssrc: {
-						boxes,
-					},
-				},
-			})
-		)
-	} else if (config.visionMixer.type === VisionMixerDevice.VMix) {
-		dvePieceTimelineObjects.push(
-			literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
-				id: '',
-				enable: { start: 0 },
-				priority: 1,
-				layer: VMixLayers.VMixDVEMultiView,
-				content: {
-					deviceType: TSR.DeviceType.VMIX,
-					type: TSR.TimelineContentTypeVMix.INPUT,
-					overlays: {
-						1: boxes[0]?.source ?? -1,
-						2: boxes[1]?.source ?? -1,
-					},
-				},
-			})
-		)
-	} else {
-		assertUnreachable(config.visionMixer.type)
-	}
 
 	const dvePiece: IBlueprintPiece = {
 		enable: {
@@ -138,59 +102,10 @@ export function generateDVEPart(context: PartContext, part: PartProps<DVEProps>)
 		},
 	}
 
-	const retainPieceTimelineObjects: TimelineBlueprintExt[] = []
-	if (config.visionMixer.type === VisionMixerDevice.Atem) {
-		retainPieceTimelineObjects.push(
-			literal<TimelineBlueprintExt<TSR.TimelineContentAtemSsrcProps>>({
-				id: '',
-				enable: { while: 1 },
-				priority: 0.5,
-				layer: AtemLayers.AtemSuperSourceProps,
-				content: {
-					deviceType: TSR.DeviceType.ATEM,
-					type: TSR.TimelineContentTypeAtem.SSRCPROPS,
-					ssrcProps: parseSuperSourceProps(context, part.payload),
-				},
-			}),
-
-			literal<TimelineBlueprintExt<TSR.TimelineContentAtemSsrc>>({
-				id: '',
-				enable: { start: 0 },
-				priority: 1,
-				layer: AtemLayers.AtemSuperSourceBoxes,
-				content: {
-					deviceType: TSR.DeviceType.ATEM,
-					type: TSR.TimelineContentTypeAtem.SSRC,
-
-					ssrc: {
-						boxes,
-					},
-				},
-			})
-		)
-	} else if (config.visionMixer.type === VisionMixerDevice.VMix) {
-		retainPieceTimelineObjects.push(
-			literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
-				id: '',
-				enable: { start: 0 },
-				priority: 1,
-				layer: VMixLayers.VMixDVEMultiView,
-				content: {
-					deviceType: TSR.DeviceType.VMIX,
-					type: TSR.TimelineContentTypeVMix.INPUT,
-					overlays: {
-						1: boxes[0]?.source ?? -1,
-						2: boxes[1]?.source ?? -1,
-					},
-				},
-			})
-		)
-	} else {
-		assertUnreachable(config.visionMixer.type)
-	}
+	const retainPieceTimelineObjects: TimelineBlueprintExt[] = [createVMixMultiViewObject(boxes)]
 
 	/**
-	 * this piece contains just the ATEM SSrc or vMix Multiview layouts and will
+	 * this piece contains just the vMix Multiview layout and will
 	 * stay on when you adlib a different primary to retain
 	 * the layout
 	 */

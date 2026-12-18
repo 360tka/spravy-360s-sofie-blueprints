@@ -5,7 +5,6 @@ import { getHypercomposedChannels } from '../../studio/applyConfig/mappings/casp
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
 import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers } from '../../studio/layers.js'
-import { usesVmixProgram } from './visionMixer.js'
 
 /** Caspar HTML template folder under template-path (copy from megarepo assets). */
 export const DEBUG_CHANNEL_LABEL_TEMPLATE = 'gfx/debug-channel-label'
@@ -27,9 +26,6 @@ export function createDebugChannelLabelTimeline(config: StudioConfig): TimelineB
 		{ layer: CasparCGLayers.CasparCGDebugLabelPgm, label: `${channels.pgmChannel}. PGM` },
 		{ layer: CasparCGLayers.CasparCGDebugLabelDoubleBox, label: `${channels.bgChannelA}. DoubleBox` },
 		{ layer: CasparCGLayers.CasparCGDebugLabelFull, label: `${channels.bgChannelB}. Full` },
-		...(usesVmixProgram(config)
-			? []
-			: [{ layer: CasparCGLayers.CasparCGDebugLabelCamIngest, label: `${channels.camIngestChannel}. CAM` }]),
 	]
 
 	return debugLabels.map(({ layer, label }) =>

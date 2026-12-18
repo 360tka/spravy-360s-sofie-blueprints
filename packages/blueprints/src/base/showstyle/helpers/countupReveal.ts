@@ -6,7 +6,6 @@ import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
-import { usesVmixProgram } from './visionMixer.js'
 
 /**
  * PGM logo + elapsed-seconds counter — `gfx/logo-counter` HTML template on the
@@ -34,16 +33,15 @@ const COUNTUP_TICKS_PACKAGE_FILE = 'assets/countup_ticks.wav'
 export const COUNTUP_TICK_DURATION_MS = 6000
 
 /**
- * Studio `audioLevels.countupVolume` (0–1 Caspar mixer) for the counting ticks.
- * vMix-program studios default to 0.5 (the ticks ride the clean-GFX feed into
- * vMix and read loud); other studios default to 1.
+ * Studio `audioLevels.countupVolume` (0–1 Caspar mixer) for the counting ticks. Defaults to 0.5
+ * (the ticks ride the clean-GFX feed into vMix and read loud).
  */
 export function getCountupVolume(config: StudioConfig): number {
 	const raw = config.audioLevels?.countupVolume
 	if (typeof raw === 'number' && Number.isFinite(raw)) {
 		return Math.min(1, Math.max(0, raw))
 	}
-	return usesVmixProgram(config) ? 0.5 : 1
+	return 0.5
 }
 
 type CountupTemplateTimelineObject = TimelineBlueprintExt<TSR.TimelineContentCCGTemplate>

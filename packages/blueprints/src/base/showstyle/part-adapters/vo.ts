@@ -21,7 +21,7 @@ import { parseGraphicsFromObjects } from '../helpers/graphics.js'
 import { createMediaFileExpectedPackage } from '../helpers/mediaPackages.js'
 import { finalizeHypercomposedPart, LookSlot } from '../helpers/pgmLook.js'
 import { createScriptPiece } from '../helpers/script.js'
-import { createVisionMixerObjects, usesVmixProgram } from '../helpers/visionMixer.js'
+import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
 
 /** SJV/ŠPORT SYN bed level — ILU-style quiet (RE 10% loudness → tapered Caspar amplitude). */
 const SJV_SPORT_BED_VOLUME = parseClipVolume(0.1)
@@ -38,11 +38,11 @@ export function generateVOPart(
 	micStaysLive: boolean = false
 ): BlueprintResultPart {
 	const config = parseConfig(context).studio
-	const atemInput = getClipPlayerInput(config)
+	const visionMixerInput = getClipPlayerInput(config)
 	const playback = resolveClipPlayback(part.payload.clipProps)
 
 	const timelineObjects: TimelineBlueprintExt[] = [
-		...createVisionMixerObjects(config, atemInput?.input || 0, config.casparcgLatency),
+		...createVMixTimelineObjects(visionMixerInput?.input || 0, config.casparcgLatency),
 
 		literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
 			id: '',
@@ -104,7 +104,7 @@ export function generateVOPart(
 	}
 
 	const pieces = [cameraPiece]
-	if (usesVmixProgram(config) && !micStaysLive) {
+	if (!micStaysLive) {
 		// vMix mic ramps down micRampDelayMs into the SYN — never an abrupt mute.
 		// WithinPart with no look-compose media → no postroll; the baseline
 		// volume-100 object restores the mic exactly at the part boundary.

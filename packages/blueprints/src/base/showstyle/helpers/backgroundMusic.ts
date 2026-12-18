@@ -1,16 +1,14 @@
-import { IBlueprintPiece, ICommonContext, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
+import { IBlueprintPiece, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SiyfosSourceConfig } from '../../../$schemas/generated/main-studio-config.js'
 import { SomeObject } from '../../../common/definitions/objects.js'
 import { literal } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
-import { AudioSourceType, StudioConfig, VisionMixerDevice } from '../../studio/helpers/config.js'
-import { CasparCGLayers, VMixLayers } from '../../studio/layers.js'
+import { AudioSourceType, StudioConfig } from '../../studio/helpers/config.js'
+import { VMixLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
-import { createDualChannelAudioBedTimelineObjects } from './audioBedTimeline.js'
-import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
+import { toCasparPlayPath } from './mediaPackages.js'
 import { RundownMetadata } from './metadata.js'
-import { usesVmixProgram } from './visionMixer.js'
 
 /** A-block background music (loops through rundown). */
 export const BG_MUSIC_A_FILE = 'loops/bg_music_a'
@@ -24,15 +22,7 @@ export const BG_MUSIC_D_FILE = 'loops/bg_music_d'
 /** RE piece type declaring the active bed from its part onward (`fileName` picks the bed file). */
 export const BG_MUSIC_PIECE_OBJECT_TYPE = 'bg-music'
 
-/** Koliska: louder sting at the start of each bed, then duck to underscore over 2s. */
-export const KOLISKA_BED_VOLUME = 0.45
-
-/** vMix studios play the kolíska beds on vMix inputs (`vmixProgram.bedAInput` / `bedCInput`) — Caspar stays silent. */
-export function casparOwnsMusicBeds(config: StudioConfig): boolean {
-	return config.visionMixer.type !== VisionMixerDevice.VMix
-}
-
-/** Kolíska hit-then-duck mixer keyframes for the Caspar audio beds (Caspar-PGM path only). */
+/** Kolíska bed id — maps to a vMix bed input. */
 export type VmixBed = 'A' | 'C' | 'D'
 
 /** Map a `bg-music` piece file (`loops/bg_music_a.wav` / `bg_music_c`) to its vMix bed input. */
@@ -183,11 +173,6 @@ function vmixBedAudioObject(
  * `bedHitHoldMs`, then fade down to `bedVolume` over `bedRampDownMs`.
  * Called on every bed (re)start — first Take, wipe unmute, A/C swap.
  */
-/** vMix studios always carry the bed inputs (`vmixProgram.bedAInput` / `bedCInput`); mappings are emitted for every vMix studio. */
-function hasVmixBeds(config: StudioConfig): boolean {
-	return config.visionMixer.type === VisionMixerDevice.VMix
-}
-
 /**
  * Which kolíska bed is active at a segment boundary — derived only from
  * explicit `bg-music` declarations in editorial rank order, never generation
@@ -398,43 +383,24 @@ export function createVmixMicRampDownTimelineObjects(
 /**
  * End background music cleanly at the Outro: fade the active vMix bed to zero
  * over the first second, keep inactive beds muted at zero, then stop the inputs.
- * Legacy Caspar-owned beds hard-stop at the same one-second mark with EMPTY
- * overrides (their mixer path has no independent per-input fade once the bed
- * object is already looping).
  */
 function createOutroBedEndTimelineObjects(
-	config: StudioConfig,
 	prerollMs: number,
 	activeBed: VmixBed | undefined,
 	outroOffsetMs: number
 ): TimelineBlueprintExt[] {
 	const bedEndStartMs = prerollMs + outroOffsetMs
-	if (hasVmixBeds(config)) {
-		return (Object.keys(VMIX_BED_LAYERS) as VmixBed[]).flatMap((bed) => {
-			const isActive = bed === activeBed
-			return [
-				vmixBedAudioObject(bed, { start: bedEndStartMs }, 2, {
-					muted: !isActive,
-					volume: 0,
-					...(isActive ? { fade: 1000 } : {}),
-				}),
-				vmixBedStopObject(bed, { start: bedEndStartMs + 1000 }, 2),
-			]
-		})
-	}
-	return [CasparCGLayers.CasparCGAudioBed, CasparCGLayers.CasparCGAudioBedPgm].map((layer) =>
-		literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-			id: '',
-			enable: { start: bedEndStartMs + 1000 },
-			layer,
-			priority: 2,
-			content: {
-				deviceType: TSR.DeviceType.CASPARCG,
-				type: TSR.TimelineContentTypeCasparCg.MEDIA,
-				file: 'EMPTY',
-			},
-		})
-	)
+	return (Object.keys(VMIX_BED_LAYERS) as VmixBed[]).flatMap((bed) => {
+		const isActive = bed === activeBed
+		return [
+			vmixBedAudioObject(bed, { start: bedEndStartMs }, 2, {
+				muted: !isActive,
+				volume: 0,
+				...(isActive ? { fade: 1000 } : {}),
+			}),
+			vmixBedStopObject(bed, { start: bedEndStartMs + 1000 }, 2),
+		]
+	})
 }
 
 /**
@@ -452,18 +418,11 @@ export function createBackgroundMusicMutePiece(
 ): IBlueprintPiece {
 	const persistAfterPart = label === 'Outro'
 	const prerollMs = config.casparcgLatency
-	// Gate on the same predicate as the baseline mic volume-100 object
-	// (`usesVmixProgram` → getVMixProgramBaseline): on a vMix studio without the
-	// program path the baseline never restores the mic, so ramping here would
-	// leave the presenter's mic at 0 after the part ends.
 	// The ramp must follow the cue, not the take: with a delayed outro the mic
 	// stays up for speech before the jingle and fades as it starts — same offset
 	// the bed end already uses.
-	const micRampObjects = usesVmixProgram(config)
-		? createVmixMicRampDownTimelineObjects(config, prerollMs + outroOffsetMs, 2)
-		: []
-	const bedEndObjects =
-		label === 'Outro' ? createOutroBedEndTimelineObjects(config, prerollMs, activeBed, outroOffsetMs) : []
+	const micRampObjects = createVmixMicRampDownTimelineObjects(config, prerollMs + outroOffsetMs, 2)
+	const bedEndObjects = label === 'Outro' ? createOutroBedEndTimelineObjects(prerollMs, activeBed, outroOffsetMs) : []
 	return literal<IBlueprintPiece>({
 		enable: {
 			start: 0,
@@ -511,12 +470,11 @@ export function createOutroBackgroundMusicMutePiece(
 
 /**
  * The piece a `bg-music` RE piece emits: starts the declared bed (vMix input
- * restart + unmute, or the file on the Caspar bed layers) and hard-mutes the
+ * restart + unmute) and hard-mutes the
  * other bed — the explicit "switch music from this part onward" marker.
- * Returns undefined on vMix when `fileName` maps to no bed input.
+ * Returns undefined when `fileName` maps to no bed input.
  */
 export function createBackgroundMusicBedPiece(
-	context: ICommonContext,
 	config: StudioConfig,
 	fileName: string,
 	name: string,
@@ -524,7 +482,7 @@ export function createBackgroundMusicBedPiece(
 ): IBlueprintPiece | undefined {
 	const bed = bgMusicBedForFileName(fileName)
 	const playFile = toCasparPlayPath(fileName)
-	if (!casparOwnsMusicBeds(config) && !bed) return undefined
+	if (!bed) return undefined
 	const otherBeds = (Object.keys(VMIX_BED_LAYERS) as VmixBed[]).filter((other) => other !== bed)
 	return literal<IBlueprintPiece>({
 		enable: { start: 0 },
@@ -535,38 +493,16 @@ export function createBackgroundMusicBedPiece(
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.AudioBed),
 		content: {
 			fileName: playFile,
-			timelineObjects: casparOwnsMusicBeds(config)
-				? createDualChannelAudioBedTimelineObjects(playFile, {
-						volume: KOLISKA_BED_VOLUME,
-						priority: 1,
-					})
-				: [
-						...(hasVmixBeds(config) && bed
-							? [
-									vmixBedPlayObject(bed, { start: 0 }, 1),
-									vmixBedAudioObject(bed, { start: 0 }, 1, {
-										muted: false,
-										volume: getVmixBedVolume(config),
-									}),
-									...otherBeds.map((otherBed) =>
-										vmixBedAudioObject(otherBed, { start: 0 }, 1, { muted: true })
-									),
-								]
-							: []),
-					],
+			timelineObjects: [
+				vmixBedPlayObject(bed, { start: 0 }, 1),
+				vmixBedAudioObject(bed, { start: 0 }, 1, {
+					muted: false,
+					volume: getVmixBedVolume(config),
+				}),
+				...otherBeds.map((otherBed) => vmixBedAudioObject(otherBed, { start: 0 }, 1, { muted: true })),
+			],
 		},
-		expectedPackages: !casparOwnsMusicBeds(config)
-			? []
-			: [
-					createMediaFileExpectedPackage(
-						context,
-						fileName,
-						[CasparCGLayers.CasparCGAudioBed, CasparCGLayers.CasparCGAudioBedPgm],
-						{
-							includeSideEffects: true,
-						}
-					),
-				],
+		expectedPackages: [],
 		prerollDuration: config.casparcgLatency,
 	})
 }

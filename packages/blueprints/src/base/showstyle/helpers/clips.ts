@@ -7,12 +7,12 @@ import {
 	TSR,
 } from '@sofie-automation/blueprints-integration'
 
-import { InputConfig, VmixInputConfig } from '../../..//$schemas/generated/main-studio-config.js'
+import { VmixInputConfig } from '../../..//$schemas/generated/main-studio-config.js'
 import { ObjectType, SomeObject, VideoObject, VideoPlayLayer } from '../../../common/definitions/objects.js'
 import { DEFAULT_WIPE_FILE } from '../../../common/definitions/rundownEditorTypes.js'
-import { assertUnreachable, literal } from '../../../common/util.js'
+import { literal } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
-import { SourceType, StudioConfig, VisionMixerDevice } from '../../studio/helpers/config.js'
+import { SourceType, StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers, SisyfosLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { getAudioObjectOnLayer } from './audio.js'
@@ -24,7 +24,7 @@ import {
 	isDemoMediaPath,
 	toCasparPlayPath,
 } from './mediaPackages.js'
-import { createVisionMixerObjects } from './visionMixer.js'
+import { createVMixTimelineObjects } from './visionMixer.js'
 
 export interface ClipProps {
 	fileName: string
@@ -215,7 +215,7 @@ export function resolveWipeCutPointMs(
  * Take-relative ms when PGM should hard-cut under the sting (route / look / countup /
  * keepalive).
  *
- * All hypercomposed wipes (classical + themed SJV/ŠPORT/Počasie): editorial file cut
+ * All wipes (classical + themed SJV/ŠPORT/Počasie): editorial file cut
  * + half-frame cover centre + playout latency, snapped to {@link WIPE_FRAME_MS}, so
  * the hard-cut lands in the middle of the source cover window (Resolve frames 19–20
  * @25fps ≈ 760–840 ms timeline; default air ≈ 780 ms when PRELOAD latency is stable).
@@ -259,30 +259,6 @@ export function wipePlayoutLatencyFromConfig(config?: { wipePlayoutLatencyMs?: n
 		return Math.floor(raw)
 	}
 	return WIPE_PLAYOUT_LATENCY_MS
-}
-
-/**
- * Sofie / Caspar EffectsPlayer mapping for a wipe file. Classical → 205; themed
- * SJV / ŠPORT / Počasie → 206 / 207 / 208 so PRELOAD of one never LOADBG-evicts another.
- */
-export function pgmWipeEffectsLayerForFile(fileName?: string): CasparCGLayers {
-	const playPath = normalizeWipePlayPath(fileName)
-	if (playPath === 'wipes/wipe_sjv') return CasparCGLayers.CasparCGPgmEffectsPlayerSjv
-	if (playPath === 'wipes/wipe_sport') return CasparCGLayers.CasparCGPgmEffectsPlayerSport
-	if (playPath === 'wipes/wipe_pocasie') return CasparCGLayers.CasparCGPgmEffectsPlayerPocasie
-	return CasparCGLayers.CasparCGPgmEffectsPlayer
-}
-
-/** All PGM wipe EffectsPlayer Sofie layer ids (classical + themed). */
-export const PGM_WIPE_EFFECTS_LAYERS: ReadonlySet<string> = new Set([
-	CasparCGLayers.CasparCGPgmEffectsPlayer,
-	CasparCGLayers.CasparCGPgmEffectsPlayerSjv,
-	CasparCGLayers.CasparCGPgmEffectsPlayerSport,
-	CasparCGLayers.CasparCGPgmEffectsPlayerPocasie,
-])
-
-export function isPgmWipeEffectsLayer(layer: string): boolean {
-	return PGM_WIPE_EFFECTS_LAYERS.has(layer)
 }
 
 export function resolveVideoFileName(object: VideoObject): string | undefined {
@@ -387,34 +363,17 @@ export function resolveClipPlayback(clip: ClipProps): ClipPlayback {
 	}
 }
 
-export function getClipPlayerInput(config: StudioConfig): StudioConfig['atemSources'][any] | undefined {
-	if (config.visionMixer.type === VisionMixerDevice.Atem) {
-		const mediaplayerInput = Object.values<InputConfig>(config.atemSources).find(
-			(s) => s.type === SourceType.MediaPlayer
-		)
-
-		return mediaplayerInput
-	} else if (config.visionMixer.type === VisionMixerDevice.VMix) {
-		const mediaplayerInput = Object.values<VmixInputConfig>(config.vmixSources).find(
-			(s) => s.type === SourceType.MediaPlayer
-		)
-
-		return mediaplayerInput
-	} else {
-		assertUnreachable(config.visionMixer.type)
-	}
+export function getClipPlayerInput(config: StudioConfig): VmixInputConfig | undefined {
+	return Object.values<VmixInputConfig>(config.vmixSources).find((s) => s.type === SourceType.MediaPlayer)
 }
 
 /**
- * Editorial VT / VO / SYN / fullscreen graphics play on PGM ClipPlayer2 when
- * hypercomposed (LED≠PGM). That keeps LED ClipPlayer1 free for the baseline
+ * Editorial VT / VO / SYN / fullscreen graphics play on the look channels' clip layer
+ * (CasparCGClipPlayer2 → BG A/B). That keeps LED ClipPlayer1 free for the baseline
  * `bg_loop` so the wall loop is never displaced by a story clip.
  */
-export function getEditorialClipCasparLayer(config: StudioConfig): CasparCGLayers {
-	if (config.casparcg.hypercomposed) {
-		return CasparCGLayers.CasparCGClipPlayer2
-	}
-	return CasparCGLayers.CasparCGClipPlayer1
+export function getEditorialClipCasparLayer(_config: StudioConfig): CasparCGLayers {
+	return CasparCGLayers.CasparCGClipPlayer2
 }
 
 function isTruthyAttribute(value: boolean | string | undefined): boolean {
@@ -453,9 +412,9 @@ function layeredVideoSourceLayer(playLayer: VideoPlayLayer): SourceLayer {
 	return SourceLayer.LedBgLoopZoom
 }
 
-function layeredVideoCasparLayer(playLayer: VideoPlayLayer): CasparCGLayers {
+/** Caspar layer for a layered video — wipes have none (vMix plays the stinger). */
+function layeredVideoCasparLayer(playLayer: Exclude<VideoPlayLayer, 'wipe'>): CasparCGLayers {
 	if (playLayer === 'effects') return CasparCGLayers.CasparCGPgmIntroPlayer
-	if (playLayer === 'wipe') return CasparCGLayers.CasparCGPgmEffectsPlayer
 	return CasparCGLayers.CasparCGClipPlayer1
 }
 
@@ -593,8 +552,7 @@ export function layeredCopyPreferenceScore(object: VideoObject): number {
 
 /**
  * Timeline pieces for Intro overlay (PgmIntroPlayer / 210), BG loop (ClipPlayer1 / 110),
- * and PGM wipe (UI + mute; hypercomposed studios attach EffectsPlayer overlay + delayed
- * MEDIA route cut in {@link finalizeHypercomposedPart}).
+ * and PGM wipe (UI + mute only; vMix plays the stinger — see {@link finalizeHypercomposedPart}).
  * These are NOT adlibs — they play on take so operators have absolute control.
  */
 /**
@@ -638,20 +596,15 @@ export function parseLayeredVideosFromObjects(
 ): IBlueprintPiece[] {
 	const deduped = dedupeLayeredVideoObjects(objects)
 
-	// In hypercomposed studios vMix owns every transition: only the earliest wipe
+	// vMix owns every transition: only the earliest wipe
 	// becomes the part-start Take (see finalizeHypercomposedPart). Later-offset
 	// wipes can never play a visual effect there — emitting them as mute-only
 	// pieces would duck playback/host audio with no accompanying stinger and
 	// needlessly crowd the exclusive pgm_wipe layer, so they generate nothing.
-	const hypercomposed = Boolean(config.casparcg.hypercomposed)
-	const earliestWipeTime = hypercomposed
-		? Math.min(
-				...deduped
-					.filter((object) => getVideoPlayLayer(object) === 'wipe')
-					.map((object) => object.objectTime ?? 0),
-				Number.POSITIVE_INFINITY
-			)
-		: Number.POSITIVE_INFINITY
+	const earliestWipeTime = Math.min(
+		...deduped.filter((object) => getVideoPlayLayer(object) === 'wipe').map((object) => object.objectTime ?? 0),
+		Number.POSITIVE_INFINITY
+	)
 
 	return deduped.flatMap((object) => {
 		const playLayer = getVideoPlayLayer(object)
@@ -659,7 +612,7 @@ export function parseLayeredVideosFromObjects(
 			return []
 		}
 
-		if (hypercomposed && playLayer === 'wipe' && (object.objectTime ?? 0) !== earliestWipeTime) {
+		if (playLayer === 'wipe' && (object.objectTime ?? 0) !== earliestWipeTime) {
 			return []
 		}
 
@@ -676,7 +629,7 @@ export function parseLayeredVideosFromObjects(
 
 		const fileName = normalizeLayeredVideoFileName(playLayer, rawFileName)
 
-		const casparLayer = layeredVideoCasparLayer(playLayer)
+		const casparLayer = playLayer === 'wipe' ? undefined : layeredVideoCasparLayer(playLayer)
 		const sourceLayer = layeredVideoSourceLayer(playLayer)
 		const loop = playLayer === 'background' || isTruthyAttribute(object.attributes?.loop)
 		const transitionLabel =
@@ -704,9 +657,8 @@ export function parseLayeredVideosFromObjects(
 						? object.duration
 						: undefined
 
-		const skipWipeOverlay = playLayer === 'wipe' && Boolean(config.casparcg.hypercomposed)
-
-		const timelineObjects: TimelineBlueprintExt[] = skipWipeOverlay
+		// vMix plays the stinger — wipes never emit a Caspar overlay.
+		const timelineObjects: TimelineBlueprintExt[] = !casparLayer
 			? []
 			: [
 					literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
@@ -766,11 +718,13 @@ export function parseLayeredVideosFromObjects(
 					ignoreMediaObjectStatus: playLayer === 'wipe' || playLayer === 'effects',
 					timelineObjects,
 				},
-				expectedPackages: [
-					createMediaFileExpectedPackage(context, fileName, [casparLayer], {
-						includeSideEffects: playLayer !== 'background',
-					}),
-				],
+				expectedPackages: casparLayer
+					? [
+							createMediaFileExpectedPackage(context, fileName, [casparLayer], {
+								includeSideEffects: playLayer !== 'background',
+							}),
+						]
+					: [],
 				prerollDuration:
 					playLayer === 'wipe'
 						? Math.max(config.casparcgLatency, DEFAULT_WIPE_PREROLL_MS)
@@ -813,7 +767,7 @@ export function clipToAdlib(
 			fileName: props.fileName,
 
 			timelineObjects: [
-				...createVisionMixerObjects(config, visionMixerInput?.input || 0, config.casparcgLatency),
+				...createVMixTimelineObjects(visionMixerInput?.input || 0, config.casparcgLatency),
 
 				literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
 					id: '',

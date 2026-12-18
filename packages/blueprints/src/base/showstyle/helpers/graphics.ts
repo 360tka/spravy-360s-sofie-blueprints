@@ -23,7 +23,7 @@ import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers
 import { getClipPlayerInput, parseClipVolume } from './clips.js'
 import { createCountupRevealPiece } from './countupReveal.js'
 import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
-import { createVisionMixerObjects } from './visionMixer.js'
+import { createVMixTimelineObjects } from './visionMixer.js'
 
 export interface GraphicsResult {
 	pieces: IBlueprintPiece[]
@@ -683,7 +683,7 @@ function getGraphicTlObject(
 	// bg_loop stays on ClipPlayer2 (baseline / fullBgLoop); bg_pocasie on ILU layer above it;
 	// city-card HTML on PGM L3D.
 	if (isPocasieGraphic(object)) {
-		const fullscreenAtemInput = getClipPlayerInput(config)
+		const fullscreenVisionMixerInput = getClipPlayerInput(config)
 		const templateName = resolveCasparTemplateName('gfx/pocasie')
 		const templateData = getTemplateAttributes(templateName, object.attributes)
 		return [
@@ -717,7 +717,7 @@ function getGraphicTlObject(
 					useStopCommand: true,
 				},
 			}),
-			...createVisionMixerObjects(config, fullscreenAtemInput?.input || 0, config.casparcgLatency),
+			...createVMixTimelineObjects(fullscreenVisionMixerInput?.input || 0, config.casparcgLatency),
 		]
 	}
 
@@ -736,7 +736,7 @@ function getGraphicTlObject(
 	}
 
 	const clipName = resolveCasparTemplateName(object.clipName)
-	const fullscreenAtemInput = getClipPlayerInput(config)
+	const fullscreenVisionMixerInput = getClipPlayerInput(config)
 	const isFullscreen = isFullscreenGraphic(clipName)
 
 	return [
@@ -760,7 +760,7 @@ function getGraphicTlObject(
 			},
 		}),
 		...(isFullscreen
-			? createVisionMixerObjects(config, fullscreenAtemInput?.input || 0, config.casparcgLatency)
+			? createVMixTimelineObjects(fullscreenVisionMixerInput?.input || 0, config.casparcgLatency)
 			: []),
 	]
 }

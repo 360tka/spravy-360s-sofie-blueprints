@@ -13,7 +13,7 @@ import { parseGraphicsFromObjects } from '../helpers/graphics.js'
 import { finalizeHypercomposedPart, LookSlot } from '../helpers/pgmLook.js'
 import { createScriptPiece } from '../helpers/script.js'
 import { getSourceInfoFromRaw } from '../helpers/sources.js'
-import { createVisionMixerObjects } from '../helpers/visionMixer.js'
+import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
 
 /** Generate a REMOTE part — remote guest input peeked on the last claimed look slot. */
 export function generateRemotePart(
@@ -41,7 +41,7 @@ export function generateRemotePart(
 		sourceLayerId: SourceLayer.Remote,
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Remote),
 		content: {
-			timelineObjects: [...createVisionMixerObjects(config, sourceInfo.input), audioTlObj],
+			timelineObjects: [...createVMixTimelineObjects(sourceInfo.input), audioTlObj],
 		},
 	}
 

@@ -16,7 +16,7 @@ import { autoNextForced, autoNextPublicData, FORCE_TITLES_AUTO_NEXT } from '../h
 import { getClipPlayerInput } from '../helpers/clips.js'
 import { parseConfig } from '../helpers/config.js'
 import { createScriptPiece } from '../helpers/script.js'
-import { createVisionMixerObjects } from '../helpers/visionMixer.js'
+import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
 
 export function generateOpenerPart(context: PartContext, part: PartProps<TitlesProps>): BlueprintResultPart {
 	const config = parseConfig(context).studio
@@ -43,7 +43,7 @@ export function generateOpenerPart(context: PartContext, part: PartProps<TitlesP
 			ignoreAudioFormat: true,
 
 			timelineObjects: [
-				...createVisionMixerObjects(config, visionMixerInput?.input || 0),
+				...createVMixTimelineObjects(visionMixerInput?.input || 0),
 
 				// clip
 				literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
@@ -101,7 +101,7 @@ export function generateOpenerPart(context: PartContext, part: PartProps<TitlesP
 			fileName: 'assets/Sofie News Opener Audio Bed',
 
 			timelineObjects: [
-				...createVisionMixerObjects(config, visionMixerInput?.input || 0),
+				...createVMixTimelineObjects(visionMixerInput?.input || 0),
 
 				// clip
 				literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({

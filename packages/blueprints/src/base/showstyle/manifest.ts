@@ -15,7 +15,7 @@ import {
 } from '@sofie-automation/blueprints-integration'
 
 import * as ConfigSchema from '../../$schemas/main-showstyle-config.json'
-import { StudioConfig, VisionMixerDevice } from '../studio/helpers/config.js'
+import { StudioConfig } from '../studio/helpers/config.js'
 import { VMixLayers } from '../studio/layers.js'
 import { applyConfig } from './applyconfig/index.js'
 import { SourceLayer } from './applyconfig/layers.js'
@@ -160,7 +160,7 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 		if (playoutState.getKey('countupPaused')) {
 			await ensureCountupHoldPiece(context, nextPartInstance, config)
 		}
-		if (config.visionMixer.type !== VisionMixerDevice.VMix || context.isRehearsal) return
+		if (context.isRehearsal) return
 		await ensureVmixRecordingPiece(context, nextPartInstance)
 		playoutState.setKey('vmixRecordingStarted', true)
 	},
@@ -243,18 +243,15 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 		if (playoutState.getKey('countupPaused')) {
 			await ensureCountupHoldPiece(context, nextPartInstance, config)
 		}
-		if (config.casparcg.hypercomposed) {
-			// A wiped take must change the vMix PROGRAM input; repair segment-scoped
-			// A/B mistakes before the preview arm reads the next part's slot.
-			await ensureNextWipeUsesIdleLookSlot(context, config)
-			// Arm the on-air part's dormant preview piece with the actual next
-			// part's look media — follows re-nexts and crosses segment boundaries.
-			await armIdleLookPreviewForNext(context, config)
-			// Arm the dormant headline-hold when the actual next part is the
-			// intro — only that headline holds its last frame; re-nexts disarm.
-			await armLastHeadlineHoldForNext(context)
-		}
-		if (config.visionMixer.type !== VisionMixerDevice.VMix) return
+		// A wiped take must change the vMix PROGRAM input; repair segment-scoped
+		// A/B mistakes before the preview arm reads the next part's slot.
+		await ensureNextWipeUsesIdleLookSlot(context, config)
+		// Arm the on-air part's dormant preview piece with the actual next
+		// part's look media — follows re-nexts and crosses segment boundaries.
+		await armIdleLookPreviewForNext(context, config)
+		// Arm the dormant headline-hold when the actual next part is the
+		// intro — only that headline holds its last frame; re-nexts disarm.
+		await armLastHeadlineHoldForNext(context)
 		if (!playoutState.getKey('vmixRecordingStarted')) return
 		if (!nextPartInstance || nextPartInstance.rehearsal) return
 		await ensureVmixRecordingPiece(context, nextPartInstance)

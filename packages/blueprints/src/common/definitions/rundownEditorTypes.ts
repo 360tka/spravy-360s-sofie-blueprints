@@ -45,7 +45,7 @@ export function isRundownEditorGraphicPieceType(pieceType: string): boolean {
  * - `intro` → PGM IntroOverlay (210), above wipe / camera / gfx — never LED
  * - `bg-loop` → ClipPlayer1 (110), LED background behind camera
  * - `pod-headline` → LED headline pod underlay (112), segment-scoped
- * - `wipe` → PGM EffectsPlayer overlay + delayed MEDIA `route://N` cut (BG look transition)
+ * - `wipe` → vMix Stinger1–4 (by wipe file) program transition onto the incoming look input
  */
 export const RUNDOWN_EDITOR_LAYERED_VIDEO_PIECE_TYPES = ['intro', 'bg-loop', 'pod-headline', 'wipe', 'outro'] as const
 

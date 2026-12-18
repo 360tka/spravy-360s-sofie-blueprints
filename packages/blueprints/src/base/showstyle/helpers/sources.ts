@@ -1,4 +1,4 @@
-import { InputConfig, VisionMixerDevice, VmixInputConfig } from '../../..//$schemas/generated/main-studio-config.js'
+import { VmixInputConfig } from '../../..//$schemas/generated/main-studio-config.js'
 import { SourceType, StudioConfig } from '../../studio/helpers/config.js'
 
 export interface RawSourceInfo {
@@ -24,11 +24,7 @@ export function findSource(input: string | number | boolean | undefined, type: S
 }
 
 export function getSourceInfoFromRaw(config: StudioConfig, rawInfo: RawSourceInfo): SourceInfo {
-	let sourcesOfType = Object.values<InputConfig>(config.atemSources).filter((s) => s.type === rawInfo.type)
-
-	if (config.visionMixer.type === VisionMixerDevice.VMix) {
-		sourcesOfType = Object.values<VmixInputConfig>(config.vmixSources).filter((s) => s.type === rawInfo.type)
-	}
+	const sourcesOfType = Object.values<VmixInputConfig>(config.vmixSources).filter((s) => s.type === rawInfo.type)
 
 	const input = sourcesOfType[rawInfo.id - 1]
 

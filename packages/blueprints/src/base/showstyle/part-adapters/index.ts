@@ -62,7 +62,6 @@ import {
 	getLookLayers,
 	getLookSlotSequenceForGeneration,
 	isDoubleBoxLook,
-	isPgmRouteLayer,
 	LOOK_HARD_CUT_KEEPALIVE_MS,
 	LookSlot,
 	LookSlotSequence,
@@ -70,7 +69,7 @@ import {
 	raiseLookMediaPostrollForNextKeepalive,
 } from '../helpers/pgmLook.js'
 import { createStudioCalibrationClearPiece } from '../helpers/studioCalibration.js'
-import { usesVmixProgram, vmixProgramCutMs } from '../helpers/visionMixer.js'
+import { vmixProgramCutMs } from '../helpers/visionMixer.js'
 import { generateCameraPart } from './camera.js'
 import { generateDVEPart } from './dve.js'
 import { generateGfxPart } from './gfx.js'
@@ -351,12 +350,10 @@ export function generateParts(
 		if (!floatedOrSkipped && partHasIluZaverObject(rawPart.objects)) {
 			ledAvizoOnAir = true
 		}
-		if (studioConfig.casparcg.hypercomposed) {
-			// Baseline carries the studio calibration look (LED testframe + look-B
-			// db_loop/cam). Any part can be the first Take, so every part EMPTYs the
-			// spare calibration layers — OutOnRundownEnd keeps them dead to show end.
-			newPart.pieces.push(createStudioCalibrationClearPiece(rawPart.payload.externalId, studioConfig))
-		}
+		// Baseline carries the studio calibration look (LED testframe + look-B
+		// db_loop/cam). Any part can be the first Take, so every part EMPTYs the
+		// spare calibration layers — OutOnRundownEnd keeps them dead to show end.
+		newPart.pieces.push(createStudioCalibrationClearPiece(rawPart.payload.externalId, studioConfig))
 		// Editorial skip / float from Rundown Editor — Sofie must not take these parts.
 		if (floatedOrSkipped) {
 			newPart.part.floated = true
@@ -450,67 +447,63 @@ export function generateParts(
 		return newPart
 	})
 
-	if (studioConfig.casparcg.hypercomposed) {
-		if (usesVmixProgram(studioConfig)) {
-			// Phase-locked db_loop: every look-bearing part that does not own the
-			// DoubleBox frame on its own slot re-asserts opacity 0, so a keepalive'd
-			// opacity-1 reveal from a previous part/segment cannot linger (e.g. a
-			// Full part after a DoubleBox would otherwise keep the frame on its
-			// incoming slot). Parts with the frame keep it; the outgoing DoubleBox
-			// slot stays revealed until its own off-air point.
-			parts.forEach((generated, i) => {
-				const slot = partLookSlots[i]
-				if (
-					slot === undefined ||
-					generated.part.invalid ||
-					generated.part.floated ||
-					!isLookBearingPartType(intermediateSegment.parts[i]?.type ?? null)
-				) {
-					return
-				}
-				const ownsFrame = generated.pieces.some((piece) =>
-					(piece.content.timelineObjects ?? []).some(
-						(obj) =>
-							String(obj.layer) === (getLookLayers(slot).doubleBoxLoop as string) &&
-							(obj.content as { type?: string; file?: string }).file === DOUBLEBOX_LOOP_FILE &&
-							(obj.content as { type?: string }).type === TSR.TimelineContentTypeCasparCg.MEDIA
-					)
-				)
-				if (ownsFrame) {
-					return
-				}
-				generated.pieces.push(
-					literal<IBlueprintPiece>({
-						enable: { start: 0 },
-						externalId: `${generated.part.externalId}_db_loop_hold`,
-						name: 'db_loop hold (vMix)',
-						lifespan: PieceLifespan.WithinPart,
-						sourceLayerId: SourceLayer.PgmDoubleBoxLoop,
-						outputLayerId: getOutputLayerForSourceLayer(SourceLayer.PgmDoubleBoxLoop),
-						content: {
-							timelineObjects: [
-								createVmixDbLoopOpacityZeroObject(getLookLayers(slot).doubleBoxLoop),
-							] as TimelineBlueprintExt[],
-						},
-					})
-				)
-			})
+	// Phase-locked db_loop: every look-bearing part that does not own the
+	// DoubleBox frame on its own slot re-asserts opacity 0, so a keepalive'd
+	// opacity-1 reveal from a previous part/segment cannot linger (e.g. a
+	// Full part after a DoubleBox would otherwise keep the frame on its
+	// incoming slot). Parts with the frame keep it; the outgoing DoubleBox
+	// slot stays revealed until its own off-air point.
+	parts.forEach((generated, i) => {
+		const slot = partLookSlots[i]
+		if (
+			slot === undefined ||
+			generated.part.invalid ||
+			generated.part.floated ||
+			!isLookBearingPartType(intermediateSegment.parts[i]?.type ?? null)
+		) {
+			return
 		}
-		// Dormant 'Idle look preview' placeholder on every playable part — armed at
-		// runtime by `onSetAsNext` with the actual next part's look media, so the
-		// paused-foreground preview follows re-nexts and crosses segment boundaries
-		// that this segment-scoped generation can never see.
-		for (let i = 0; i < parts.length; i++) {
-			const generated = parts[i]
-			if (generated.part.invalid || generated.part.floated) continue
-			generated.pieces.push(createIdleLookPreviewPiece(generated.part.externalId))
-			// On-air audio reset: a take/cancel inside the re-arm mute window (or a
-			// rebuild that drops the armed unmute) leaves the input muted — the part
-			// that takes it on air unmutes it at Take.
-			const slot = partLookSlots[i]
-			if (slot !== undefined) {
-				generated.pieces.push(createLookAudioResetPiece(generated.part.externalId, slot))
-			}
+		const ownsFrame = generated.pieces.some((piece) =>
+			(piece.content.timelineObjects ?? []).some(
+				(obj) =>
+					String(obj.layer) === (getLookLayers(slot).doubleBoxLoop as string) &&
+					(obj.content as { type?: string; file?: string }).file === DOUBLEBOX_LOOP_FILE &&
+					(obj.content as { type?: string }).type === TSR.TimelineContentTypeCasparCg.MEDIA
+			)
+		)
+		if (ownsFrame) {
+			return
+		}
+		generated.pieces.push(
+			literal<IBlueprintPiece>({
+				enable: { start: 0 },
+				externalId: `${generated.part.externalId}_db_loop_hold`,
+				name: 'db_loop hold (vMix)',
+				lifespan: PieceLifespan.WithinPart,
+				sourceLayerId: SourceLayer.PgmDoubleBoxLoop,
+				outputLayerId: getOutputLayerForSourceLayer(SourceLayer.PgmDoubleBoxLoop),
+				content: {
+					timelineObjects: [
+						createVmixDbLoopOpacityZeroObject(getLookLayers(slot).doubleBoxLoop),
+					] as TimelineBlueprintExt[],
+				},
+			})
+		)
+	})
+	// Dormant 'Idle look preview' placeholder on every playable part — armed at
+	// runtime by `onSetAsNext` with the actual next part's look media, so the
+	// paused-foreground preview follows re-nexts and crosses segment boundaries
+	// that this segment-scoped generation can never see.
+	for (let i = 0; i < parts.length; i++) {
+		const generated = parts[i]
+		if (generated.part.invalid || generated.part.floated) continue
+		generated.pieces.push(createIdleLookPreviewPiece(generated.part.externalId))
+		// On-air audio reset: a take/cancel inside the re-arm mute window (or a
+		// rebuild that drops the armed unmute) leaves the input muted — the part
+		// that takes it on air unmutes it at Take.
+		const slot = partLookSlots[i]
+		if (slot !== undefined) {
+			generated.pieces.push(createLookAudioResetPiece(generated.part.externalId, slot))
 		}
 	}
 
@@ -578,36 +571,15 @@ export function generateParts(
 		}
 	}
 
-	// Zoom pieces are attached after finalize — shift them to the route-flip
-	// keyframe finalize already placed (wipe air cut / hard-cut keepalive end),
-	// so the LED move lands with the picture cut, not the wipe start.
-	const isVmixProgram = usesVmixProgram(studioConfig)
+	// Zoom pieces are attached after finalize — shift them to the picture cut
+	// (wipe air cut / hard-cut keepalive end), so the LED move lands with the
+	// picture cut, not the wipe start.
 	for (const part of parts) {
 		if (!part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))) continue
-		let routeFlipMs = 0
-		if (isVmixProgram) {
-			// vMix carries no route:// keyframes — the picture cut is the stinger
-			// reaching its cut point (LEAD + stingerCutPointMs) or the hard Cut
-			// at LOOK_HARD_CUT_KEEPALIVE_MS.
-			const hasWipeTake = part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
-			routeFlipMs = vmixProgramCutMs(studioConfig, hasWipeTake, LOOK_HARD_CUT_KEEPALIVE_MS)
-		} else {
-			for (const piece of part.pieces) {
-				for (const obj of piece.content.timelineObjects ?? []) {
-					if (!isPgmRouteLayer(String(obj.layer))) continue
-					for (const kf of obj.keyframes ?? []) {
-						const kfEnable = kf.enable as { start?: number } | undefined
-						if (
-							!Array.isArray(kf.enable) &&
-							typeof kfEnable?.start === 'number' &&
-							(kf.content as { mixer?: unknown } | undefined)?.mixer !== undefined
-						) {
-							routeFlipMs = Math.max(routeFlipMs, kfEnable.start)
-						}
-					}
-				}
-			}
-		}
+		// The picture cut is the vMix stinger reaching its cut point
+		// (LEAD + stingerCutPointMs) or the hard Cut at LOOK_HARD_CUT_KEEPALIVE_MS.
+		const hasWipeTake = part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+		const routeFlipMs = vmixProgramCutMs(studioConfig, hasWipeTake, LOOK_HARD_CUT_KEEPALIVE_MS)
 		delayLedBgLoopZoomToWipeCut(part.pieces, routeFlipMs)
 	}
 
@@ -628,7 +600,6 @@ export function generateParts(
 		const declared = bgMusicDeclarationForObjects(rawPart?.objects ?? [])
 		if (!declared) continue
 		const bedPiece = createBackgroundMusicBedPiece(
-			context,
 			studioConfig,
 			declared.fileName,
 			`BG music ${declared.bed ?? declared.fileName}`,
