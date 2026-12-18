@@ -24,9 +24,9 @@
 					"ui:category": "Vision Mixer",
 					"ui:title": "Vision Mixer Device",
 					"title": "VisionMixerDevice",
-					"enum": ["Atem", "Vmix"],
-					"tsEnumNames": ["Atem", "VMix"],
-					"default": "Atem"
+					"enum": ["Vmix"],
+					"tsEnumNames": ["VMix"],
+					"default": "Vmix"
 				},
 				"host": {
 					"type": "string",
@@ -39,8 +39,8 @@
 					"type": "integer",
 					"description": "Port of the vision mixer",
 					"ui:title": "Port",
-					"ui:description": "Port of the vision mixer (ATEM 9910, vMix TCP API 8099)",
-					"default": 9910
+					"ui:description": "Port of the vMix TCP API (default 8099)",
+					"default": 8099
 				}
 			},
 			"required": ["deviceId", "type", "host", "port"],
@@ -102,7 +102,7 @@
 				"hypercomposed": {
 					"type": "object",
 					"title": "HypercomposedChannels",
-					"description": "LED, PGM route bus, and BG look CasparCG channels for hypercomposed playout",
+					"description": "LED, clean-GFX (PGM) and BG look CasparCG channels (optional settings bag; defaults apply)",
 					"ui:category": "Output topology",
 					"ui:title": "Hypercomposed output channels",
 					"properties": {
@@ -118,7 +118,7 @@
 							"minimum": 1,
 							"default": 2,
 							"ui:title": "PGM channel",
-							"ui:description": "CasparCG channel with the route bus + persistent overlays (logo-bug, intro). Story looks are composed on BG A/B, not here. vMix studios: clean-GFX channel only (logo, countup, intro/outro, look L3Ds) keyed over the vMix program — no routes or wipes."
+							"ui:description": "Clean-GFX channel (logo, countup, intro/outro, headline L3Ds) keyed over the vMix program. Story looks are composed on BG A/B, not here."
 						},
 						"bgChannelA": {
 							"type": "integer",
@@ -132,14 +132,7 @@
 							"minimum": 1,
 							"default": 4,
 							"ui:title": "BG look channel B",
-							"ui:description": "Render-only Caspar channel that pre-builds look B (e.g. fullscreen SYN/VT). Ping-pongs with A so the on-air look is never rebuilt under the PGM route."
-						},
-						"camIngestChannel": {
-							"type": "integer",
-							"minimum": 1,
-							"default": 5,
-							"ui:title": "CAM ingest channel",
-							"ui:description": "Render-only helper that permanently holds DeckLink / dshow (sole EnableVideoInput). Look A/B camera layers PLAY route://N from this channel. caspar.config needs ≥5 channels or PLAY/LOADBG on this index returns 400. Unused on vMix studios (vMix owns the camera)."
+							"ui:description": "Render-only Caspar channel that pre-builds look B (e.g. fullscreen SYN/VT). Ping-pongs with A so the on-air look is never rebuilt while on air."
 						},
 						"lookPrerollMs": {
 							"type": "integer",
@@ -148,85 +141,19 @@
 							"ui:title": "BG look preroll (ms)",
 							"ui:description": "How long wiped Takes wait so the next BG look can cue CEF + clips. v1 uses this fixed preroll (lookahead PRELOAD also fills the idle BG channel). Set 0 to rely on lookahead only."
 						},
-						"pgmCameraProducer": {
-							"type": "string",
-							"ui:title": "PGM camera producer",
-							"ui:description": "Caspar producer for CAM1 from this field only (never hardcoded). Opened once on camIngestChannel (default 5); look layers use MEDIA route://5 with FILL — never a second DECKLINK/dshow on 3-115/4-115. dshow://video=… → MEDIA on ingest. DECKLINK DEVICE N FORMAT … → TSR INPUT on ingest (PlayDecklink). AMCP must include DEVICE — sofie-core Yarn-patches casparcg-connection so PlayDecklink emits DECKLINK DEVICE <n>; rebuild/restart playout-gateway to pick that up (blueprint re-upload alone is not enough). After any change: re-upload blueprints if needed, then Reset Rundown / re-activate so ingest baseline + look routes regenerate."
-						},
-						"pgmCameraVideoFilter": {
-							"type": "string",
-							"ui:title": "PGM camera video filter (VF)",
-							"ui:description": "Optional libavfilter for the CAM ingest producer (Caspar VF), e.g. scale=1280:720. Applied on the ingest channel only."
-						},
 						"debugChannelLabels": {
 							"type": "boolean",
 							"default": false,
 							"ui:title": "Debug channel labels",
-							"ui:description": "Testing only: burn-in labels on layer 990 of each Caspar channel (1. LED / 2. PGM / 3. DoubleBox / 4. Full / 5. CAM) via gfx/debug-channel-label. Copy the megarepo template into Caspar template-path before enabling."
+							"ui:description": "Testing only: burn-in labels on layer 990 of each Caspar channel (1. LED / 2. PGM / 3. DoubleBox / 4. Full) via gfx/debug-channel-label. Copy the megarepo template into Caspar template-path before enabling."
 						}
 					},
-					"required": ["ledChannel", "pgmChannel"],
+					"required": [],
 					"additionalProperties": false
 				}
 			},
 			"required": ["host", "port"],
 			"additionalProperties": false
-		},
-		"atemSources": {
-			"type": "object",
-			"ui:title": "Atem Sources",
-			"ui:description": "Description of Atem inputs i.e. cameras, remotes etc.",
-			"ui:category": "Inputs",
-			"default": {},
-			"patternProperties": {
-				"": {
-				"type": "object",
-				"title": "InputConfig",
-				"properties": {
-					"input": {
-						"type": "integer",
-						"ui:title": "Input",
-						"ui:description": "Input number on the atem, see https://atem.julusian.dev/enums#videosource",
-						"ui:summaryTitle": "Input",
-						"default": 1
-					},
-					"type": {
-						"$ref": "#/$defs/SourceType"
-					}
-				},
-					"required": ["input", "type"]
-				}
-			}
-		},
-		"atemOutputs": {
-			"type": "object",
-			"ui:title": "Atem Outputs",
-			"ui:description": "Description of Atem outputs / auxes",
-			"ui:category": "Outputs",
-			"default": {},
-			"patternProperties": {
-				"": {
-				"type": "object",
-				"title": "OutputConfig",
-				"properties": {
-					"output": {
-						"type": "integer",
-						"ui:title": "Output",
-						"ui:description": "Aux number on the atem",
-						"ui:summaryTitle": "Output",
-						"default": 1
-					},
-					"source": {
-						"type": "integer",
-						"ui:title": "Source",
-						"ui:description": "Source number, see https://atem.julusian.dev/enums#videosource",
-						"ui:summaryTitle": "Source",
-						"default": 1
-					}
-				},
-					"required": ["output", "source"]
-				}
-			}
 		},
 		"vmixSources": {
 			"type": "object",
@@ -294,7 +221,7 @@
 			"description": "vMix program bus input numbers",
 			"ui:category": "Vision Mixer Device",
 			"ui:title": "vMix program inputs",
-			"ui:description": "vMix input numbers that own the program bus. Used only when visionMixer.type = Vmix with Caspar hypercomposed output (vMix switches between the Caspar-rendered looks, keys clean GFX as Overlay 1, and plays the kolíska beds).",
+			"ui:description": "vMix input numbers that own the program bus (vMix switches between the Caspar-rendered looks, keys clean GFX as Overlay 1, and plays the kolíska beds).",
 			"properties": {
 				"cameraInput": {
 					"type": "integer",
@@ -334,7 +261,7 @@
 				"cleanGfxInput": {
 					"type": "integer",
 					"ui:title": "Clean GFX input",
-					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar PGM / clean-GFX channel. Keyed as the baseline Overlay 1.",
+					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar clean-GFX channel. Keyed as the baseline Overlay 1.",
 					"minimum": 1,
 					"default": 4
 				},
@@ -409,7 +336,7 @@
 				"headlineSfxVolume": {
 					"type": "number",
 					"ui:title": "Headline SFX volume",
-					"ui:description": "Caspar mixer volume (0–1) for the headline sting (assets/headline_sfx) on the PGM + LED bed layers. Unset: 0.5 on vMix-program studios, 1 on other studios.",
+					"ui:description": "Caspar mixer volume (0–1) for the headline sting (assets/headline_sfx) on the PGM + LED bed layers. Unset: 0.5.",
 					"minimum": 0,
 					"maximum": 1
 				},
@@ -417,13 +344,6 @@
 					"type": "number",
 					"ui:title": "Countup volume",
 					"ui:description": "Legacy unused setting. The 360 counter is now the visual-only gfx/logo-counter HTML template and has no countup SFX.",
-					"minimum": 0,
-					"maximum": 1
-				},
-				"wipeSfxVolume": {
-					"type": "number",
-					"ui:title": "Wipe SFX volume",
-					"ui:description": "Caspar mixer volume (0–1) for wipe stings (wipes/wipe*) on the PGM EffectsPlayer. Unset: 1 (full). vMix stinger audio lives inside the vMix inputs — this does not affect vMix-program studios.",
 					"minimum": 0,
 					"maximum": 1
 				}
@@ -479,8 +399,6 @@
 		"casparcgLatency",
 		"sisyfosSources",
 		"vmixSources",
-		"atemOutputs",
-		"atemSources",
 		"vmixProgram",
 		"visionMixer",
 		"audioMixer",

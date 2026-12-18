@@ -9,12 +9,6 @@ export interface StudioConfig {
 	visionMixer: VisionMixerConfig
 	audioMixer: AudioMixerConfig
 	casparcg: CasparCGConfig
-	atemSources: {
-		[k: string]: InputConfig
-	}
-	atemOutputs: {
-		[k: string]: OutputConfig
-	}
 	vmixSources: {
 		[k: string]: VmixInputConfig
 	}
@@ -80,34 +74,15 @@ export interface CasparCGConfig {
 	hypercomposed?: HypercomposedChannels
 }
 /**
- * LED, PGM route bus, and BG look CasparCG channels for hypercomposed playout
+ * LED, clean-GFX (PGM) and BG look CasparCG channels (optional settings bag; defaults apply)
  */
 export interface HypercomposedChannels {
-	ledChannel: number
-	pgmChannel: number
+	ledChannel?: number
+	pgmChannel?: number
 	bgChannelA?: number
 	bgChannelB?: number
-	camIngestChannel?: number
 	lookPrerollMs?: number
-	pgmCameraProducer?: string
-	pgmCameraVideoFilter?: string
 	debugChannelLabels?: boolean
-}
-/**
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "".
- */
-export interface InputConfig {
-	input: number
-	type: SourceType
-}
-/**
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "".
- */
-export interface OutputConfig {
-	output: number
-	source: number
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema definition
@@ -150,14 +125,12 @@ export interface VmixProgramConfig {
 export interface AudioLevelsConfig {
 	headlineSfxVolume?: number
 	countupVolume?: number
-	wipeSfxVolume?: number
 }
 
 /**
  * Vision mixer type
  */
 export enum VisionMixerDevice {
-	Atem = 'Atem',
 	VMix = 'Vmix',
 }
 export enum SourceType {

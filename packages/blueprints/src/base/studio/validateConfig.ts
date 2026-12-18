@@ -1,16 +1,7 @@
-import { ICommonContext, IConfigMessage, NoteSeverity } from '@sofie-automation/blueprints-integration'
+import { ICommonContext, IConfigMessage } from '@sofie-automation/blueprints-integration'
 
-import { t } from '../../common/util.js'
 import { StudioConfig } from './helpers/config.js'
 
-export function validateConfig(_context: ICommonContext, config: StudioConfig): Array<IConfigMessage> {
-	const messages: IConfigMessage[] = []
-
-	if (config.atemSources) {
-		messages.push({
-			level: NoteSeverity.INFO,
-			message: t('Here in validateConfig you can add check for e.g. Atem/VMix'),
-		})
-	}
-	return messages
+export function validateConfig(_context: ICommonContext, _config: StudioConfig): Array<IConfigMessage> {
+	return []
 }

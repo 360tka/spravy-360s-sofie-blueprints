@@ -34,7 +34,7 @@ export const LedChannelLayers = {
 /**
  * Relative Caspar layer numbers for a story look (BG A and BG B use the same stack).
  * `bg_loop` (110) is sticky underlay — never CLEAR/replace it. SYN/VT clips sit on
- * ClipPlayer (111) above it so clearing a clip cannot darken the CAM pane. Camera
+ * ClipPlayer (120) above the DoubleBox frame so clearing a clip cannot darken the CAM pane. Camera
  * (115) sits under ILU (116) so the left ILU window covers CAM overhang without
  * needing a left cover-crop. Graphics clipped to the ILU window sit on 117 —
  * above ILU, under DoubleBoxLoop (118); L3D (121).
@@ -42,26 +42,18 @@ export const LedChannelLayers = {
 export const BgChannelLayers = {
 	/** Sticky `loops/bg_loop` — shows through transparent CAM when the pane is empty. */
 	BgLoop: 110,
-	/** SYN / VT / weather clip (above bg_loop, below CAM). */
-	ClipPlayer: 111,
 	/**
-	 * vMix studios only: clip layer moved to **120** so SYN/VT sits above the
-	 * phase-locked db_loop (118) — the DoubleBox frame keys over clip content.
-	 * ILU (116) stays under db_loop.
+	 * SYN / VT / weather clip. Layer **120** so it sits above the phase-locked
+	 * db_loop (118) — the DoubleBox frame keys over clip content. ILU (116) stays
+	 * under db_loop.
 	 */
-	VmixClipPlayer: 120,
+	ClipPlayer: 120,
 	Camera: 115,
 	IluPlayer: 116,
 	/** DoubleBox compositing frame (alpha loop) — above ILU/CAM, below L3D. */
 	DoubleBoxLoop: 118,
 	/** SRC / source pill clipped inside the DoubleBox ILU window. */
 	InsideIluGraphics: 117,
-	/**
-	 * Pre-first-Take calibration CAM in the DoubleBox window (spare layer —
-	 * below show CAM/ILU while idle, so 117 stays free for inside-ILU graphics).
-	 * Emptied at first Take.
-	 */
-	CalibrationCamera: 114,
 	/**
 	 * Pre-first-Take calibration `loops/db_loop` frame — spare layer so the
 	 * per-part EMPTY cannot stomp real DoubleBox pieces on 118.
@@ -71,58 +63,23 @@ export const BgChannelLayers = {
 } as const
 
 /**
- * Render-only helper channel that holds the single live CAM producer (DeckLink / dshow).
- * Looks sample it via MEDIA `route://N` on BG layer 115 — never open DEVICE 1 twice.
- */
-export const CamIngestChannelLayers = {
-	/** Fullscreen live capture — only DeckLink/dshow PLAY in the studio. */
-	Camera: 10,
-} as const
-
-/**
- * Caspar layer numbers on the PGM channel (route bus + persistent overlays).
- * Story looks compose on BG A/B; PGM keeps **both** look routes live and cuts by
- * opacity/volume so a Take never recreates a `route://` producer (black-frame race).
- * DoubleBox and Full-section wipes PLAY on EffectsPlayer (205–208) while
- * the route hard-cuts at {@link WIPE_CUT_POINT_MS} under the cover.
+ * Caspar layer numbers on the clean-GFX PGM channel (persistent overlays).
+ * Story looks compose on BG A/B; vMix owns every program switch and wipe.
  */
 export const PgmChannelLayers = {
 	/** Mirrors LED L80 — same kolíska bed on the PGM channel output. */
 	AudioBed: 80,
 	/** Mirrors LED L81 — countup milestone ticks. */
 	AudioTick: 81,
-	/** Always-live full-channel route from BG A (`route://3`). Cut via opacity/volume. */
-	RouteA: 110,
-	/** Always-live full-channel route from BG B (`route://4`). Cut via opacity/volume. */
-	RouteB: 111,
-	/**
-	 * @deprecated Use {@link RouteA} / {@link RouteB}. Kept as alias of RouteA so older
-	 * docs that say “PGM 110” still point at a real layer.
-	 */
-	Route: 110,
 	/** Stack numbers shared with {@link BgChannelLayers} (look compose, not PGM mappings). */
 	Camera: BgChannelLayers.Camera,
 	IluPlayer: BgChannelLayers.IluPlayer,
 	DoubleBoxLoop: BgChannelLayers.DoubleBoxLoop,
 	GraphicsLowerThird: BgChannelLayers.GraphicsLowerThird,
 	GraphicsLogo: 123,
-	/** vMix studios: look B L3D on the clean-GFX channel (look A keeps {@link GraphicsLowerThird}). */
+	/** Look B L3D on the clean-GFX channel (look A keeps {@link GraphicsLowerThird}). */
 	GraphicsLowerThirdB: 122,
-	/**
-	 * Classical story wipe overlay (`wipes/wipe`). Layer **205** (not 200): older
-	 * bundles left `MIXER 2-200 KEYER 1` sticky on 200, so remastered `wipe.mov`
-	 * still looked luma-keyed while `outro.mov` on 210 (never keyed) was fine.
-	 * Themed wipes use 206–208 — one Sofie mapping / physical layer per file so
-	 * PRELOAD of e.g. `wipe_sjv` cannot destroy a LOADBG'd `wipe.mov` (cold PLAY).
-	 */
-	EffectsPlayer: 205,
-	/** Themed SJV wipe (`wipes/wipe_sjv`). */
-	EffectsPlayerSjv: 206,
-	/** Themed ŠPORT wipe (`wipes/wipe_sport`). */
-	EffectsPlayerSport: 207,
-	/** Themed Počasie wipe (`wipes/wipe_pocasie`). */
-	EffectsPlayerPocasie: 208,
-	/** Intro / znelka / outro — above the routed look; PGM only (never LED). */
+	/** Intro / znelka / outro — PGM only (never LED). */
 	IntroOverlay: 210,
 	/** Debug channel name burn-in (top-right). */
 	DebugLabel: 990,

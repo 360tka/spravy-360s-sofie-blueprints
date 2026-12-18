@@ -1,6 +1,6 @@
 import { BlueprintResultStudioBaseline, IStudioContext, TSR } from '@sofie-automation/blueprints-integration'
 
-import { OutputConfig, SiyfosSourceConfig } from '../../$schemas/generated/main-studio-config.js'
+import { SiyfosSourceConfig } from '../../$schemas/generated/main-studio-config.js'
 import { literal } from '../../common/util.js'
 import { TimelineBlueprintExt } from './customTypes.js'
 import { AudioSourceType, StudioConfig } from './helpers/config.js'
@@ -48,22 +48,6 @@ export function getBaseline(context: IStudioContext): BlueprintResultStudioBasel
 				},
 				priority: 1,
 			}),
-			...Object.values<OutputConfig>(config.atemOutputs).map((output) =>
-				literal<TimelineBlueprintExt<TSR.TimelineContentAtemAUX>>({
-					id: '',
-					enable: { while: 1 },
-					priority: 0,
-					layer: `atem_aux_${output.output - 1}`,
-					content: {
-						deviceType: TSR.DeviceType.ATEM,
-						type: TSR.TimelineContentTypeAtem.AUX,
-
-						aux: {
-							input: output.source,
-						},
-					},
-				})
-			),
 		],
 		expectedPackages: [],
 	}
