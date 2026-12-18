@@ -4,7 +4,7 @@ import { PartContext } from '../../../common/context.js'
 import { LayeredVideoProps, PartProps } from '../definitions/index.js'
 import { autoNextFromRe } from '../helpers/autoNext.js'
 import { createOutroBackgroundMusicMutePiece, getVmixActiveBedForGeneration } from '../helpers/backgroundMusic.js'
-import { findOutroVideoObject, parseLayeredVideosFromObjects } from '../helpers/clips.js'
+import { earliestOutroOffsetMs, parseLayeredVideosFromObjects } from '../helpers/clips.js'
 import { parseConfig } from '../helpers/config.js'
 import { finalizeHypercomposedPart, findWipeVideoObject, LookSlot } from '../helpers/pgmLook.js'
 import { createScriptPiece } from '../helpers/script.js'
@@ -31,15 +31,17 @@ export function generateLayeredVideoPart(
 	const scriptPiece = createScriptPiece(part.payload.script, part.payload.externalId)
 	if (scriptPiece) pieces.push(scriptPiece)
 
-	const outroObject = findOutroVideoObject(part.objects)
-	if (outroObject) {
+	// The bed must end at the same cue the audio ducking follows — the earliest
+	// playable outro, not the first one in input order.
+	const outroOffsetMs = earliestOutroOffsetMs(part.objects)
+	if (outroOffsetMs !== undefined) {
 		pieces.push(
 			createOutroBackgroundMusicMutePiece(
 				config,
 				part.payload.externalId,
 				part.payload.duration > 0 ? part.payload.duration : undefined,
 				getVmixActiveBedForGeneration(context.rundownId),
-				outroObject.objectTime ?? 0
+				outroOffsetMs
 			)
 		)
 	}

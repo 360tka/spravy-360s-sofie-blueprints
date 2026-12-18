@@ -28,6 +28,8 @@ import { createVisionMixerObjects } from './visionMixer.js'
 export interface ClipProps {
 	fileName: string
 	duration?: number
+	/** Milliseconds after part start at which the clip is scheduled (object objectTime). */
+	objectTimeMs?: number
 	sourceDuration?: number
 	/** Milliseconds to SEEK into the file. */
 	trimInMs?: number
@@ -282,7 +284,7 @@ export function isPgmWipeEffectsLayer(layer: string): boolean {
 	return PGM_WIPE_EFFECTS_LAYERS.has(layer)
 }
 
-function resolveVideoFileName(object: VideoObject): string | undefined {
+export function resolveVideoFileName(object: VideoObject): string | undefined {
 	const fromAttributes = object.attributes?.fileName
 	if (typeof fromAttributes === 'string' && fromAttributes.trim()) {
 		return fromAttributes.trim()
@@ -321,6 +323,7 @@ export function parseClipEditorProps(object: VideoObject): ClipProps | undefined
 	return {
 		fileName,
 		duration: object.duration,
+		objectTimeMs: object.objectTime ?? 0,
 		sourceDuration,
 		trimInMs: secondsAttributeToMs(object.attributes?.trimIn),
 		trimOutMs: secondsAttributeToMs(object.attributes?.trimOut),
@@ -435,9 +438,12 @@ export function isLayeredVideoObject(object: VideoObject): boolean {
 
 /** Main VT/VO takeover clip — excludes intro / bg-loop / wipe layered videos. */
 export function findMainVideoObject(objects: SomeObject[]): VideoObject | undefined {
-	return objects.find(
+	const candidates = objects.filter(
 		(object): object is VideoObject => object.objectType === ObjectType.Video && !isLayeredVideoObject(object)
 	)
+	// Copied preset parts can carry a blank seeded duplicate before the filled copy —
+	// the copy with editorial content must win over bare array order.
+	return candidates.find((object) => resolveVideoFileName(object) !== undefined) ?? candidates[0]
 }
 
 function layeredVideoSourceLayer(playLayer: VideoPlayLayer): SourceLayer {
@@ -452,11 +458,11 @@ function layeredVideoCasparLayer(playLayer: VideoPlayLayer): CasparCGLayers {
 	return CasparCGLayers.CasparCGClipPlayer1
 }
 
-function layeredVideoLifespan(playLayer: VideoPlayLayer, fileName?: string): PieceLifespan {
+function layeredVideoLifespan(playLayer: VideoPlayLayer, object: VideoObject, fileName?: string): PieceLifespan {
 	// Overlay intros are within the part; bg-loop sticks so operators can see/control it across takes.
 	// Wipes are within-part (fire on take into the story).
 	// Outro jingle freezes on its last frame for the rest of the rundown (no bed restart flash).
-	if (playLayer === 'effects' && isOutroVideoFile(fileName)) return PieceLifespan.OutOnRundownEnd
+	if (playLayer === 'effects' && isOutroVideoObject(object, fileName)) return PieceLifespan.OutOnRundownEnd
 	if (playLayer === 'effects' || playLayer === 'wipe') return PieceLifespan.WithinPart
 	return PieceLifespan.OutOnRundownEnd
 }
@@ -496,13 +502,43 @@ export function isOutroVideoFile(fileName: string | undefined): boolean {
 	return /(^|\/)outro(\.|$)/i.test((fileName || '').replace(/\\/g, '/'))
 }
 
-/** The `assets/outro` effects video in this part, when present. */
-export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undefined {
-	return objects.find((obj): obj is VideoObject => {
+/**
+ * True when this object is the outro. The Rundown Editor piece type survives ingest
+ * and wins when present — a custom-named outro is still an outro even though the
+ * filename does not match. Filename detection remains as the legacy fallback for
+ * objects that never carried a type.
+ */
+export function isOutroVideoObject(object: VideoObject, fileName?: string): boolean {
+	const pieceType = object.attributes?.videoPieceType
+	if (typeof pieceType === 'string' && pieceType) return pieceType === 'outro'
+	return isOutroVideoFile(fileName ?? resolveVideoFileName(object) ?? object.clipName)
+}
+
+/** All playable outro effects videos in this part. */
+export function findOutroVideoObjects(objects: SomeObject[]): VideoObject[] {
+	return objects.filter((obj): obj is VideoObject => {
 		if (obj.objectType !== ObjectType.Video) return false
 		if (getVideoPlayLayer(obj) !== 'effects') return false
-		return isOutroVideoFile(resolveVideoFileName(obj) ?? obj.clipName)
+		// A filename-less outro-typed object generates no piece — treating it as the
+		// active outro would mute beds/duck audio for a soundtrack that never plays.
+		if (resolveVideoFileName(obj) === undefined) return false
+		return isOutroVideoObject(obj)
 	})
+}
+
+/** The first playable `assets/outro` effects video in this part, when present. */
+export function findOutroVideoObject(objects: SomeObject[]): VideoObject | undefined {
+	return findOutroVideoObjects(objects)[0]
+}
+
+/**
+ * The earliest scheduled start among the part's playable outro cues — the one
+ * boundary every consumer (audio ducking, bed end, mic ramp) must agree on, so
+ * array order can never move which cue the bed or the fade follows.
+ */
+export function earliestOutroOffsetMs(objects: SomeObject[]): number | undefined {
+	const offsets = findOutroVideoObjects(objects).map((object) => object.objectTime ?? 0)
+	return offsets.length ? Math.min(...offsets) : undefined
 }
 
 /** True when this part plays `assets/outro` (or RE piece type outro) on PGM 210. */
@@ -511,11 +547,87 @@ export function partHasOutroOverlay(objects: SomeObject[]): boolean {
 }
 
 /**
+ * True when the object carries an editorially explicit fileName — not a blank copy
+ * that ingest normalization default-filled. Normalization marks default-filled copies
+ * with `fileNameDefaulted`; objects without the marker (e.g. not yet normalized) are
+ * treated as explicit when a fileName is present.
+ */
+export function hasEditorialLayeredFileName(object: VideoObject): boolean {
+	if (resolveVideoFileName(object) === undefined) return false
+	return object.attributes?.fileNameDefaulted !== true
+}
+
+/**
+ * Effective piece type for the dedupe key. Ingest-normalized objects carry
+ * `videoPieceType`, but objects normalized by older blueprint versions (kept in
+ * Core's ingest data and regenerated after a blueprint update) and plain videos
+ * promoted onto the effects layer by the intro parser do not. For those, derive
+ * intro/outro from the filename so a legacy intro overlay and outro at the same
+ * start time are not collapsed into each other; anything else shares the empty
+ * type bucket exactly as before.
+ */
+function effectiveVideoPieceType(object: VideoObject, playLayer: VideoPlayLayer): string {
+	const pieceType = object.attributes?.videoPieceType
+	if (typeof pieceType === 'string' && pieceType) return pieceType
+	if (playLayer === 'effects') {
+		return isOutroVideoFile(resolveVideoFileName(object) ?? object.clipName) ? 'outro' : 'intro'
+	}
+	// Non-effects layers need a canonical fallback too: an untyped copy and a copy
+	// explicitly typed with the layer name are the same cue — distinct keys would
+	// let both survive and fight over an exclusive Caspar layer.
+	return playLayer
+}
+
+/**
+ * Dedupe survivor ranking: an editorially explicit copy beats a copy that ingest
+ * default-filled, and any playable copy beats a blank one — a blank first copy
+ * must never shadow a playable duplicate, or generation discards it and the
+ * layer goes silent.
+ */
+export function layeredCopyPreferenceScore(object: VideoObject): number {
+	if (hasEditorialLayeredFileName(object)) return 2
+	if (resolveVideoFileName(object) !== undefined) return 1
+	return 0
+}
+
+/**
  * Timeline pieces for Intro overlay (PgmIntroPlayer / 210), BG loop (ClipPlayer1 / 110),
  * and PGM wipe (UI + mute; hypercomposed studios attach EffectsPlayer overlay + delayed
  * MEDIA route cut in {@link finalizeHypercomposedPart}).
  * These are NOT adlibs — they play on take so operators have absolute control.
  */
+/**
+ * Copied preset parts can duplicate layered videos. Each playLayer owns exactly one
+ * Caspar layer, so simultaneous copies can never both play — collapse each playLayer
+ * to a single object, preferring copies with an explicit editorial fileName over
+ * blank seeded duplicates (wipes always fall back to a default file, so without this
+ * every duplicated wipe emitted two pieces fighting over the exclusive pgm_wipe layer).
+ * Exported so derived-timing logic can reason about the exact same survivor selection
+ * the generated pieces use — a discarded placeholder must never shape the part clock.
+ */
+export function dedupeLayeredVideoObjects(objects: SomeObject[]): VideoObject[] {
+	const videos = objects.filter((o): o is VideoObject => o.objectType === ObjectType.Video)
+	const deduped = new Map<string, VideoObject>()
+	for (const object of videos) {
+		const playLayer = getVideoPlayLayer(object)
+		if (!playLayer) continue
+		// Group by playLayer, piece type AND start time — sequential clips on the
+		// same layer (e.g. two effects overlays at different times) are legitimate
+		// and survive, and so do editorially distinct pieces sharing the layer
+		// (an intro overlay and an outro both map to `effects` but play on
+		// different Caspar layers); only simultaneous copies of one cue can
+		// never both play.
+		const key = `${playLayer}|${effectiveVideoPieceType(object, playLayer)}|${object.objectTime ?? 0}`
+		const existing = deduped.get(key)
+		if (!existing) {
+			deduped.set(key, object)
+		} else if (layeredCopyPreferenceScore(object) > layeredCopyPreferenceScore(existing)) {
+			deduped.set(key, object)
+		}
+	}
+	return [...deduped.values()]
+}
+
 export function parseLayeredVideosFromObjects(
 	context: ICommonContext,
 	config: StudioConfig,
@@ -523,11 +635,30 @@ export function parseLayeredVideosFromObjects(
 	/** SJV/ŠPORT SYN: the mic rides the live read — wipe mutes keep Playback ducking but leave Host open. */
 	keepHostLive: boolean = false
 ): IBlueprintPiece[] {
-	const videos = objects.filter((o): o is VideoObject => o.objectType === ObjectType.Video)
+	const deduped = dedupeLayeredVideoObjects(objects)
 
-	return videos.flatMap((object) => {
+	// In hypercomposed studios vMix owns every transition: only the earliest wipe
+	// becomes the part-start Take (see finalizeHypercomposedPart). Later-offset
+	// wipes can never play a visual effect there — emitting them as mute-only
+	// pieces would duck playback/host audio with no accompanying stinger and
+	// needlessly crowd the exclusive pgm_wipe layer, so they generate nothing.
+	const hypercomposed = Boolean(config.casparcg.hypercomposed)
+	const earliestWipeTime = hypercomposed
+		? Math.min(
+				...deduped
+					.filter((object) => getVideoPlayLayer(object) === 'wipe')
+					.map((object) => object.objectTime ?? 0),
+				Number.POSITIVE_INFINITY
+			)
+		: Number.POSITIVE_INFINITY
+
+	return deduped.flatMap((object) => {
 		const playLayer = getVideoPlayLayer(object)
 		if (!playLayer) {
+			return []
+		}
+
+		if (hypercomposed && playLayer === 'wipe' && (object.objectTime ?? 0) !== earliestWipeTime) {
 			return []
 		}
 
@@ -550,7 +681,7 @@ export function parseLayeredVideosFromObjects(
 
 		const displayName =
 			playLayer === 'effects'
-				? `${isOutroVideoFile(fileName) ? 'Outro' : 'Intro'} | ${fileName}`
+				? `${isOutroVideoObject(object, fileName) ? 'Outro' : 'Intro'} | ${fileName}`
 				: playLayer === 'wipe'
 					? `Wipe${transitionLabel ? ` · ${transitionLabel}` : ''} | ${fileName}`
 					: `BG loop | ${fileName}`
@@ -560,7 +691,7 @@ export function parseLayeredVideosFromObjects(
 		// Always resolve wipe duration through resolveWipeDurationMs so themed caps apply even
 		// when RE/ingest supplies a positive duration (e.g. 2500 on wipe_sport).
 		const enableDuration =
-			playLayer === 'effects' && isOutroVideoFile(fileName)
+			playLayer === 'effects' && isOutroVideoObject(object, fileName)
 				? undefined
 				: playLayer === 'wipe'
 					? resolveWipeDurationMs(object.duration > 0 ? object.duration : undefined, fileName)
@@ -577,14 +708,19 @@ export function parseLayeredVideosFromObjects(
 						id: '',
 						enable: { start: 0 },
 						layer: casparLayer,
-						priority: 1,
+						// Intro and outro share the effects player at the same priority —
+						// if they ever overlap in time the winner would be ordering luck.
+						// Audio ducking, the bed end and recording arming already follow
+						// the outro, so the outro must win the picture too: one effective
+						// cue for every consumer instead of a per-consumer split.
+						priority: playLayer === 'effects' && isOutroVideoObject(object, fileName) ? 2 : 1,
 						content: {
 							deviceType: TSR.DeviceType.CASPARCG,
 							type: TSR.TimelineContentTypeCasparCg.MEDIA,
 							file: toCasparPlayPath(fileName),
 							...(loop ? { loop: true } : {}),
 							// Outro: hold last frame after the jingle ends (piece OutOnRundownEnd).
-							...(playLayer === 'effects' && isOutroVideoFile(fileName) ? { loop: false } : {}),
+							...(playLayer === 'effects' && isOutroVideoObject(object, fileName) ? { loop: false } : {}),
 							// Force PLAY even when Package Manager has not verified the file yet.
 							...(playLayer === 'effects' ? { mixer: { volume: 1 } } : {}),
 						},
@@ -612,7 +748,7 @@ export function parseLayeredVideosFromObjects(
 				},
 				externalId: object.id,
 				name: displayName,
-				lifespan: layeredVideoLifespan(playLayer, fileName),
+				lifespan: layeredVideoLifespan(playLayer, object, fileName),
 				sourceLayerId: sourceLayer,
 				outputLayerId: getOutputLayerForSourceLayer(sourceLayer),
 				// InTransition: Sofie ignores this piece's preroll when computing part

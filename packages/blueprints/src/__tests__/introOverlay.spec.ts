@@ -7,6 +7,7 @@ import { IntroProps, PartProps, PartType } from '../base/showstyle/definitions/i
 import { parseLayeredVideosFromObjects } from '../base/showstyle/helpers/clips.js'
 import { generateIntroPart } from '../base/showstyle/part-adapters/intro.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
+import { findIntroOverlayVideo, parseIntro } from '../base/showstyle/sofie-editor-parsers/intro.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType } from '../common/definitions/objects.js'
@@ -17,6 +18,7 @@ import {
 	mockSegmentContext,
 	smokeExportToIngestSegment,
 } from './helpers/smokeRundownIngest.js'
+import type { EditorIngestPart } from '../code-copy/rundown-editor/index.js'
 
 describe('intro overlay + bg-loop layered videos', () => {
 	const exportData = loadSmokeRundownExport()
@@ -69,6 +71,48 @@ describe('intro overlay + bg-loop layered videos', () => {
 
 		// Countup stays off until first wipe→DoubleBox after MOD — Intro must not PLAY it.
 		expect(result.pieces.some((piece) => piece.externalId?.includes('_countup_'))).toBe(false)
+	})
+
+	it('keeps an Outro part playable when a blank intro placeholder shadows the outro', () => {
+		// Post-normalization shape: the outro copy was default-filled by ingest
+		// (fileNameDefaulted) and a blank typed-intro placeholder sits next to it.
+		// The blank candidate must not veto the playable outro.
+		const part = {
+			segmentId: 'seg',
+			externalId: 'outro-part',
+			rank: 0,
+			name: 'Outro',
+			type: 'outro',
+			float: false,
+			script: '',
+			pieces: [
+				{
+					id: 'blank-intro',
+					objectType: ObjectType.Video,
+					objectTime: 0,
+					duration: 0,
+					clipName: '',
+					attributes: { playLayer: 'effects', videoPieceType: 'intro' },
+				},
+				{
+					id: 'outro-clip',
+					objectType: ObjectType.Video,
+					objectTime: 0,
+					duration: 5000,
+					clipName: 'assets/outro',
+					attributes: {
+						playLayer: 'effects',
+						videoPieceType: 'outro',
+						fileName: 'assets/outro',
+						fileNameDefaulted: true,
+					},
+				},
+			],
+		} as unknown as EditorIngestPart
+
+		expect(findIntroOverlayVideo(part)?.id).toBe('outro-clip')
+		const parsed = parseIntro(part)
+		expect(parsed.type).toBe(PartType.Intro)
 	})
 
 	it('accepts the outro overlay without a missing-intro warning', () => {

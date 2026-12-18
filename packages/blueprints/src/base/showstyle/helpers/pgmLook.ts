@@ -26,9 +26,11 @@ import {
 	applyCrossSlotWipeAirCutBias,
 	DEFAULT_WIPE_DURATION_MS,
 	DEFAULT_WIPE_PREROLL_MS,
+	earliestOutroOffsetMs,
 	getVideoPlayLayer,
 	isPgmWipeEffectsLayer,
 	isWipePocasieFile,
+	layeredCopyPreferenceScore,
 	normalizeLayeredVideoFileName,
 	partHasOutroOverlay,
 	pgmWipeEffectsLayerForFile,
@@ -408,10 +410,37 @@ export function isLookComposeLayer(layer: string): boolean {
 }
 
 export function findWipeVideoObject(objects: SomeObject[]): VideoObject | undefined {
-	return objects.find(
+	const wipes = objects.filter(
 		(object): object is VideoObject =>
 			object.objectType === ObjectType.Video && getVideoPlayLayer(object) === 'wipe'
 	)
+	if (wipes.length === 0) return undefined
+	// The transition fires at part start — only the earliest-scheduled wipe drives it.
+	// Later wipes are independent editorial effects; their cutPoint must not move the
+	// initial cut outside the first wipe's cover frame.
+	const earliest = Math.min(...wipes.map((wipe) => wipe.objectTime ?? 0))
+	const atTransition = wipes.filter((wipe) => (wipe.objectTime ?? 0) === earliest)
+	// Pick the same copy layered-video dedupe would retain — the full
+	// explicit/default-filled/blank ranking, first copy winning ties — so transition
+	// timing always resolves from the object that actually generates the piece.
+	let best = atTransition[0]
+	for (const object of atTransition.slice(1)) {
+		if (layeredCopyPreferenceScore(object) > layeredCopyPreferenceScore(best)) best = object
+	}
+	return best
+}
+
+/**
+ * The generated piece belonging to the selected wipe object — matched by externalId,
+ * not array order: with multiple time-offset wipes the first PgmWipe piece can belong
+ * to a later wipe, and transforming it would detach the overlay the timing was resolved from.
+ */
+function findWipePieceForObject(pieces: IBlueprintPiece[], wipe: VideoObject | undefined): IBlueprintPiece | undefined {
+	const wipePieces = pieces.filter((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+	if (wipe) {
+		return wipePieces.find((piece) => piece.externalId === wipe.id) ?? wipePieces[0]
+	}
+	return wipePieces[0]
 }
 
 /** Map a slot-A layer id onto `slot` via {@link LOOK_A_TO_B} (identity for A). */
@@ -1437,7 +1466,7 @@ export function finalizeHypercomposedPart(
 		stripVmixDoubleBoxLoopClears(pieces)
 		normalizeVmixLookComposeObjects(pieces)
 	} else if (!alreadyRouted) {
-		const wipePiece = pieces.find((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+		const wipePiece = findWipePieceForObject(pieces, wipe)
 		if (wipePiece && wipeFile) {
 			attachRouteToWipePiece(
 				context,
@@ -1470,8 +1499,13 @@ export function finalizeHypercomposedPart(
 
 	if (partHasOutroOverlay(objects)) {
 		// Outro.mov owns the soundtrack — duck look-clip audio and wipe SFX that would ride PGM.
-		muteLookClipAudioForRestOfPart(pieces)
-		mutePgmWipeOverlayAudio(pieces)
+		// The duck applies from the outro cue's scheduled start: pieces that begin
+		// before it keep their audio instead of going silent for the whole part.
+		// Ducking starts at the earliest playable outro cue — array order must not
+		// move the boundary when several time-distinct outros survive dedupe.
+		const outroBoundaryMs = earliestOutroOffsetMs(objects) ?? 0
+		muteLookClipAudioForRestOfPart(pieces, outroBoundaryMs)
+		mutePgmWipeOverlayAudio(pieces, outroBoundaryMs)
 	}
 
 	// Wiped Takes: reserve full sting postroll so the next Take's keepalive can hold
@@ -1529,9 +1563,7 @@ function attachVmixTake(
 	// `{2: feed}` object that would drop the camera when a take lacks one.
 	const label = `vMix ${transition.effect} → ${input}`
 
-	const wipePiece = wipeFile
-		? pieces.find((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
-		: undefined
+	const wipePiece = wipeFile ? findWipePieceForObject(pieces, wipe) : undefined
 	if (wipeFile) {
 		const mutes = (wipePiece?.content.timelineObjects ?? []).filter(
 			(obj) => String(obj.layer) === (SisyfosLayers.ForceMute as string)
@@ -1749,6 +1781,71 @@ const EDITORIAL_AUDIO_LOOK_LAYERS = new Set<string>([
 	CasparCGLayers.CasparCGIluPlayer,
 ])
 
+/** Numeric start of a timeline object enable (non-array enables only). */
+function timelineObjectStartMs(obj: TimelineBlueprintExt): number {
+	const enable = obj.enable
+	if (!enable || Array.isArray(enable)) return 0
+	return typeof enable.start === 'number' ? enable.start : 0
+}
+
+/**
+ * Duck one media object for the outro jingle. Objects starting at or after the
+ * cue go silent for their whole life; objects already playing keep their lead-in
+ * audio and get a volume-0 keyframe at the cue boundary (object-relative), so
+ * air audio matches the jingle handoff instead of going silent early or never.
+ */
+function duckMediaObjectAtBoundary(
+	obj: TimelineBlueprintExt,
+	absoluteObjStartMs: number,
+	outroStartMs: number,
+	setVolume: (obj: TimelineBlueprintExt, volume: number) => void
+): void {
+	// Hot-play reveal keyframes can carry volume — keyframe content deep-merges,
+	// so any volume-carrying keyframe after the boundary would re-raise it. For
+	// objects starting inside the cue that is every keyframe (threshold 0); for
+	// objects already playing, the ones at or after the boundary.
+	const keyframeThresholdMs =
+		absoluteObjStartMs >= outroStartMs ? 0 : Math.max(0, Math.floor(outroStartMs - absoluteObjStartMs))
+	const keyframes = (obj.keyframes ?? []).map((keyframe) => {
+		const start = (keyframe.enable as { start?: number })?.start
+		const mixer = (keyframe.content as { mixer?: { volume?: number } })?.mixer
+		if (
+			typeof start === 'number' &&
+			start >= keyframeThresholdMs &&
+			mixer &&
+			typeof mixer.volume === 'number' &&
+			mixer.volume > 0
+		) {
+			return {
+				...keyframe,
+				content: { ...keyframe.content, mixer: { ...mixer, volume: 0 } },
+			}
+		}
+		return keyframe
+	})
+	if (absoluteObjStartMs >= outroStartMs) {
+		setVolume(obj, 0)
+		obj.keyframes = keyframes
+		return
+	}
+	const muteAtMs = keyframeThresholdMs
+	obj.keyframes = [
+		...keyframes,
+		{
+			id: '',
+			enable: { start: muteAtMs },
+			content: {
+				deviceType: TSR.DeviceType.CASPARCG,
+				type: TSR.TimelineContentTypeCasparCg.MEDIA,
+				// Volume only — keyframe content deep-merges (the bare-PLAY keyframe
+				// pattern depends on it), and copying the base mixer would freeze its
+				// opacity over any reveal keyframe that fired before the boundary.
+				mixer: { volume: 0 },
+			},
+		},
+	]
+}
+
 /** Set the Caspar mixer volume on a clip/ILU MEDIA object in place. */
 function setLookClipMixerVolume(obj: TimelineBlueprintExt, volume: number): void {
 	const content = obj.content as TSR.TimelineContentCCGMedia
@@ -1756,25 +1853,42 @@ function setLookClipMixerVolume(obj: TimelineBlueprintExt, volume: number): void
 }
 
 /** Hold look-clip Caspar mixer at 0 for the rest of the part (outro jingle). */
-function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[]): void {
+function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[], outroStartMs: number = 0): void {
 	for (const piece of pieces) {
+		const pieceStartMs = typeof piece.enable?.start === 'number' ? piece.enable.start : 0
 		for (const obj of piece.content.timelineObjects ?? []) {
 			if (!EDITORIAL_AUDIO_LOOK_LAYERS.has(String(obj.layer))) continue
 			const content = obj.content as TSR.TimelineContentCCGMedia | undefined
 			if (!content || content.type !== TSR.TimelineContentTypeCasparCg.MEDIA) continue
-			setLookClipMixerVolume(obj as TimelineBlueprintExt, 0)
+			const objStartMs = timelineObjectStartMs(obj as TimelineBlueprintExt)
+			duckMediaObjectAtBoundary(
+				obj as TimelineBlueprintExt,
+				pieceStartMs + objStartMs,
+				outroStartMs,
+				setLookClipMixerVolume
+			)
 		}
 	}
 }
 
 /** Wipe overlay SFX must not mix under `outro.mov` (PGM 210 owns the sting). */
-function mutePgmWipeOverlayAudio(pieces: IBlueprintPiece[]): void {
+function mutePgmWipeOverlayAudio(pieces: IBlueprintPiece[], outroStartMs: number = 0): void {
 	for (const piece of pieces) {
+		const pieceStartMs = typeof piece.enable?.start === 'number' ? piece.enable.start : 0
 		for (const obj of piece.content.timelineObjects ?? []) {
 			if (!isPgmWipeEffectsLayer(String(obj.layer))) continue
 			const content = obj.content as TSR.TimelineContentCCGMedia | undefined
 			if (!content || content.type !== TSR.TimelineContentTypeCasparCg.MEDIA) continue
-			content.mixer = { ...(content.mixer ?? {}), volume: 0 }
+			const objStartMs = timelineObjectStartMs(obj as TimelineBlueprintExt)
+			duckMediaObjectAtBoundary(
+				obj as TimelineBlueprintExt,
+				pieceStartMs + objStartMs,
+				outroStartMs,
+				(target, volume) => {
+					const targetContent = target.content as TSR.TimelineContentCCGMedia
+					targetContent.mixer = { ...(targetContent.mixer ?? {}), volume }
+				}
+			)
 		}
 	}
 }
