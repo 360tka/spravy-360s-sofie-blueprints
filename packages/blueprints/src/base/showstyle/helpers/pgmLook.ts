@@ -2570,18 +2570,14 @@ function swapVmixLookInputNumber(config: StudioConfig, input: number): number {
 	const lookB = getVmixLookInput(config, 'B')
 	if (input === lookA) return lookB
 	if (input === lookB) return lookA
-
-	const feedA = getVmixLookFeedInput(config, 'A')
-	const feedB = getVmixLookFeedInput(config, 'B')
-	if (feedA > 0 && input === feedA) return feedB
-	if (feedB > 0 && input === feedB) return feedA
 	return input
 }
 
 function retargetVmixContentForLookSlotSwap(
 	content: TSR.TSRTimelineContent,
-	config: StudioConfig
-): TSR.TSRTimelineContent {
+	config: StudioConfig,
+	destinationSlot?: LookSlot
+): TSR.TSRTimelineContent | undefined {
 	const vmixContent = content as {
 		deviceType?: unknown
 		type?: unknown
@@ -2600,17 +2596,27 @@ function retargetVmixContentForLookSlotSwap(
 		}
 	}
 
-	const feedLayer = vmixContent.layers?.[2]
-	if (vmixContent.type === TSR.TimelineContentTypeVMix.INPUT && typeof feedLayer?.input === 'number') {
-		const input = swapVmixLookInputNumber(config, feedLayer.input)
-		if (input !== feedLayer.input) {
-			next = {
-				...next,
-				layers: {
-					...vmixContent.layers,
-					2: { ...feedLayer, input },
-				},
+	if (vmixContent.type === TSR.TimelineContentTypeVMix.INPUT && destinationSlot && vmixContent.layers) {
+		const feedInput = getVmixLookFeedInput(config, destinationSlot)
+		if (feedInput > 0) {
+			// Feed mode never emits camera EMPTYs: the static baseline camera must
+			// remain under the NDI feed rather than be replaced by an empty input.
+			if (Object.keys(vmixContent.layers).length === 0) return undefined
+			const feedLayer = vmixContent.layers?.[2]
+			if (feedLayer?.input !== feedInput) {
+				next = {
+					...next,
+					layers: {
+						...vmixContent.layers,
+						2: { ...feedLayer, input: feedInput },
+					},
+				}
+				changed = true
 			}
+		} else if (vmixContent.layers?.[2] !== undefined) {
+			const layers = { ...vmixContent.layers }
+			delete layers[2]
+			next = { ...next, layers }
 			changed = true
 		}
 	}
@@ -2619,38 +2625,111 @@ function retargetVmixContentForLookSlotSwap(
 
 type BlueprintPieceTimelineObject = NonNullable<NonNullable<IBlueprintPiece['content']>['timelineObjects']>[number]
 
+function emptyVmixLookInputTimelineObject(slot: LookSlot): TimelineBlueprintExt<TSR.TimelineContentVMixInput> {
+	return literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
+		id: '',
+		enable: { start: 0 },
+		layer: slot === 'A' ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB,
+		priority: 1,
+		content: {
+			deviceType: TSR.DeviceType.VMIX,
+			type: TSR.TimelineContentTypeVMix.INPUT,
+			layers: {},
+		},
+	})
+}
+
+/**
+ * Legacy look inputs carry no static camera outside rehearsal. A Take composed
+ * for a feed-mode slot can therefore have no INPUT object at all; if runtime
+ * repair moves it onto a legacy slot it must still shadow the rehearsal
+ * calibration camera with an explicit empty composition.
+ */
+function ensureLegacyDestinationLookInputClear(
+	pieces: IBlueprintPiece[],
+	config: StudioConfig,
+	destinationSlot: LookSlot,
+	continuedPieces: ReadonlySet<IBlueprintPiece>
+): IBlueprintPiece[] {
+	if (getVmixLookFeedInput(config, destinationSlot) > 0) return pieces
+	const inputLayer = destinationSlot === 'A' ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB
+	const hasInputObject = pieces.some((piece) =>
+		(piece.content?.timelineObjects ?? []).some((obj) => {
+			if (obj.layer !== inputLayer) return false
+			const input = obj.content as TSR.TimelineContentVMixInput | undefined
+			return input?.deviceType === TSR.DeviceType.VMIX && input.type === TSR.TimelineContentTypeVMix.INPUT
+		})
+	)
+	if (hasInputObject) return pieces
+
+	const clearPieceIndex = pieces.findIndex(
+		(piece) => piece.sourceLayerId === (SourceLayer.PgmLayerClear as string) && !continuedPieces.has(piece)
+	)
+	const targetIndex =
+		clearPieceIndex >= 0
+			? clearPieceIndex
+			: pieces.findIndex((piece) => !continuedPieces.has(piece) && piece.content?.timelineObjects)
+	if (targetIndex < 0) return pieces
+
+	const retargeted = [...pieces]
+	const piece = retargeted[targetIndex]
+	retargeted[targetIndex] = {
+		...piece,
+		content: {
+			...piece.content,
+			timelineObjects: [
+				...(piece.content?.timelineObjects ?? []),
+				emptyVmixLookInputTimelineObject(destinationSlot),
+			],
+		},
+	}
+	return retargeted
+}
+
 function retargetTimelineObjectForLookSlotSwap(
 	obj: BlueprintPieceTimelineObject,
 	config: StudioConfig
-): BlueprintPieceTimelineObject {
+): BlueprintPieceTimelineObject | undefined {
 	const layer = swapLookSlotLayerId(String(obj.layer))
-	const content = retargetVmixContentForLookSlotSwap(obj.content, config)
+	const destinationSlot =
+		layer === (VMixLayers.VMixLookInputA as string)
+			? 'A'
+			: layer === (VMixLayers.VMixLookInputB as string)
+				? 'B'
+				: undefined
+	const content = retargetVmixContentForLookSlotSwap(obj.content, config, destinationSlot)
+	if (content === undefined) return undefined
 	if (layer === String(obj.layer) && content === obj.content) return obj
 	return { ...obj, layer, content }
 }
 
 function retargetPieceForLookSlotSwap(piece: IBlueprintPiece, config: StudioConfig): IBlueprintPiece {
+	if (piece.sourceLayerId === (SourceLayer.StudioCalibrationClear as string)) return piece
 	const objects = piece.content?.timelineObjects
 	if (!objects?.length) return piece
 
 	let changed = false
-	const timelineObjects = objects.map((obj) => {
+	const timelineObjects = objects.flatMap((obj) => {
 		const retargeted = retargetTimelineObjectForLookSlotSwap(obj, config)
+		if (retargeted === undefined) {
+			changed = true
+			return []
+		}
 		if (retargeted !== obj) changed = true
-		return retargeted
+		return [retargeted]
 	})
 	if (!changed) return piece
 	return { ...piece, content: { ...piece.content, timelineObjects } }
 }
 
 /**
- * Move a wrongly-generated wiped part onto the opposite look slot. The part was
- * composed as a normal cross-slot wipe; only its A/B labels are wrong for the
- * input actually on program. After swapping those labels, force the outgoing
- * channel's media clears to the vMix off-air point so old clip/ILU audio cannot
- * stay live on the input the stinger just left.
+ * Move a wrongly-generated wiped or cross-slot hard-cut part onto the opposite
+ * look slot. The part was composed for an idle channel; only its A/B labels are
+ * wrong for the input actually on program. After swapping those labels, force the
+ * outgoing channel's media clears to the vMix off-air point so old clip/ILU audio
+ * cannot stay live on the input the transition just left.
  */
-function retargetWipePiecesAcrossLookSlots(
+function retargetPartPiecesAcrossLookSlots(
 	pieces: IBlueprintPiece[],
 	config: StudioConfig,
 	outgoingSlot: LookSlot,
@@ -2689,38 +2768,42 @@ function retargetWipePiecesAcrossLookSlots(
 
 	const missingClears = clearLayers
 		.filter((layer) => !presentClears.has(layer))
-		.map((layer) => emptyLookMediaObject(layer as CasparCGLayers, undefined, offAirMs))
-	if (missingClears.length === 0) return retargeted
-
-	const clearPieceIndex = retargeted.findIndex(
-		(piece) => piece.sourceLayerId === (SourceLayer.PgmLayerClear as string) && !continuedPieces.has(piece)
-	)
-	if (clearPieceIndex >= 0) {
-		const clearPiece = retargeted[clearPieceIndex]
-		retargeted[clearPieceIndex] = {
-			...clearPiece,
-			content: {
-				...clearPiece.content,
-				timelineObjects: [...(clearPiece.content?.timelineObjects ?? []), ...missingClears],
-			},
-		}
-	} else {
-		retargeted.push(
-			literal<IBlueprintPiece>({
-				enable: { start: 0 },
-				externalId: `${partExternalId}_runtime_outgoing_look_clear`,
-				name: 'Runtime outgoing look CLEAR',
-				lifespan: PieceLifespan.WithinPart,
-				sourceLayerId: SourceLayer.PgmLayerClear,
-				outputLayerId: getOutputLayerForSourceLayer(SourceLayer.PgmLayerClear),
-				content: { timelineObjects: missingClears },
-			})
+		.map((layer) => {
+			const clear = emptyLookMediaObject(layer as CasparCGLayers, undefined, offAirMs)
+			if (layer === String(outgoingLayers.clip) || layer === String(outgoingLayers.ilu)) clear.priority = 1
+			return clear
+		})
+	if (missingClears.length > 0) {
+		const clearPieceIndex = retargeted.findIndex(
+			(piece) => piece.sourceLayerId === (SourceLayer.PgmLayerClear as string) && !continuedPieces.has(piece)
 		)
+		if (clearPieceIndex >= 0) {
+			const clearPiece = retargeted[clearPieceIndex]
+			retargeted[clearPieceIndex] = {
+				...clearPiece,
+				content: {
+					...clearPiece.content,
+					timelineObjects: [...(clearPiece.content?.timelineObjects ?? []), ...missingClears],
+				},
+			}
+		} else {
+			retargeted.push(
+				literal<IBlueprintPiece>({
+					enable: { start: 0 },
+					externalId: `${partExternalId}_runtime_outgoing_look_clear`,
+					name: 'Runtime outgoing look CLEAR',
+					lifespan: PieceLifespan.WithinPart,
+					sourceLayerId: SourceLayer.PgmLayerClear,
+					outputLayerId: getOutputLayerForSourceLayer(SourceLayer.PgmLayerClear),
+					content: { timelineObjects: missingClears },
+				})
+			)
+		}
 	}
-	return retargeted
+	return ensureLegacyDestinationLookInputClear(retargeted, config, otherLookSlot(outgoingSlot), continuedPieces)
 }
 
-function vmixProgramInputForPieces(pieces: IBlueprintPiece[]): number | undefined {
+function vmixProgramTimelineObjectForPieces(pieces: IBlueprintPiece[]): BlueprintPieceTimelineObject | undefined {
 	for (const piece of pieces) {
 		for (const obj of piece.content?.timelineObjects ?? []) {
 			if (String(obj.layer) !== (VMixLayers.VMixMeProgram as string)) continue
@@ -2730,19 +2813,34 @@ function vmixProgramInputForPieces(pieces: IBlueprintPiece[]): number | undefine
 				program.type === TSR.TimelineContentTypeVMix.PROGRAM &&
 				typeof program.input === 'number'
 			) {
-				return program.input
+				return obj
 			}
 		}
 	}
 	return undefined
 }
 
+function vmixProgramInputForPieces(pieces: IBlueprintPiece[]): number | undefined {
+	const obj = vmixProgramTimelineObjectForPieces(pieces)
+	const program = obj?.content as TSR.TimelineContentVMixProgram | undefined
+	return typeof program?.input === 'number' ? program.input : undefined
+}
+
+function hasCrossSlotHardCutProgram(pieces: IBlueprintPiece[]): boolean {
+	const obj = vmixProgramTimelineObjectForPieces(pieces)
+	if (!obj || Array.isArray(obj.enable)) return false
+	const program = obj.content as TSR.TimelineContentVMixProgram | undefined
+	return (
+		program?.transition?.effect === TSR.VMixTransitionType.Cut && obj.enable?.start === LOOK_HARD_CUT_KEEPALIVE_MS
+	)
+}
+
 /**
- * Runtime guard for the vMix invariant a stinger depends on: a wiped Take must
- * change the PROGRAM input. Segment-scoped ingest can generate a wiped part for
- * the same look input as the live part; TSR then sends no transition at all
- * while the rest of the timeline still uses wipe timing. Repair the actual next
- * part before arming its idle preview, in rehearsal and on air.
+ * Runtime guard for the vMix invariant a transition depends on: a wiped Take must
+ * change the PROGRAM input, and a cross-slot hard cut must still target the idle
+ * input its media was staged for. Segment-scoped ingest can generate either case
+ * for the live input; repair the actual next part before arming its idle preview,
+ * in rehearsal and on air.
  */
 export async function ensureNextWipeUsesIdleLookSlot(
 	context: Pick<
@@ -2763,12 +2861,13 @@ export async function ensureNextWipeUsesIdleLookSlot(
 		context.getPieceInstances('current'),
 		context.getPieceInstances('next'),
 	])
-	if (!nextPieceInstances.some((instance) => instance.piece.sourceLayerId === (SourceLayer.PgmWipe as string))) {
-		return false
-	}
 
 	const currentPieces = currentPieceInstances.map((instance) => instance.piece)
 	const nextPieces = nextPieceInstances.map((instance) => instance.piece)
+	const hasWipe = nextPieceInstances.some(
+		(instance) => instance.piece.sourceLayerId === (SourceLayer.PgmWipe as string)
+	)
+	if (!hasWipe && !hasCrossSlotHardCutProgram(nextPieces)) return false
 	const lookAInput = getVmixLookInput(config, 'A')
 	const lookBInput = getVmixLookInput(config, 'B')
 	// Before the first Take there is no current part, but the baseline owns program
@@ -2784,11 +2883,11 @@ export async function ensureNextWipeUsesIdleLookSlot(
 	if (!currentSlot || currentSlot !== nextSlot) return false
 
 	const outgoingSlot = nextSlot
-	const offAirMs = vmixOutgoingOffAirMs(config, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+	const offAirMs = vmixOutgoingOffAirMs(config, hasWipe, LOOK_HARD_CUT_KEEPALIVE_MS)
 	const continuedPieces = new Set(
 		nextPieceInstances.filter((instance) => instance.infinite?.fromPreviousPart).map((instance) => instance.piece)
 	)
-	const retargetedPieces = retargetWipePiecesAcrossLookSlots(
+	const retargetedPieces = retargetPartPiecesAcrossLookSlots(
 		nextPieces,
 		config,
 		outgoingSlot,
@@ -2797,17 +2896,26 @@ export async function ensureNextWipeUsesIdleLookSlot(
 		continuedPieces
 	)
 
-	for (const [index, instance] of nextPieceInstances.entries()) {
-		const retargeted = retargetedPieces[index]
-		if (!retargeted || retargeted === instance.piece) continue
-		await context.updatePieceInstance(instance._id, { content: retargeted.content })
-	}
-	if (retargetedPieces.length > nextPieceInstances.length) {
-		await context.insertPiece('next', retargetedPieces[retargetedPieces.length - 1])
+	const updatedPieces: Array<{ id: string; content: IBlueprintPiece['content'] }> = []
+	try {
+		for (const [index, instance] of nextPieceInstances.entries()) {
+			const retargeted = retargetedPieces[index]
+			if (!retargeted || retargeted === instance.piece) continue
+			updatedPieces.push({ id: instance._id, content: instance.piece.content })
+			await context.updatePieceInstance(instance._id, { content: retargeted.content })
+		}
+		if (retargetedPieces.length > nextPieceInstances.length) {
+			await context.insertPiece('next', retargetedPieces[retargetedPieces.length - 1])
+		}
+	} catch (error) {
+		for (const update of updatedPieces.reverse()) {
+			await context.updatePieceInstance(update.id, { content: update.content }).catch(() => undefined)
+		}
+		throw error
 	}
 
 	context.logWarning(
-		`Retargeted wiped part "${nextPartInstance.part.title}" from look ${outgoingSlot} to ${otherLookSlot(
+		`Retargeted ${hasWipe ? 'wiped' : 'hard-cut'} part "${nextPartInstance.part.title}" from look ${outgoingSlot} to ${otherLookSlot(
 			outgoingSlot
 		)}: generated input matched the live program input`
 	)
