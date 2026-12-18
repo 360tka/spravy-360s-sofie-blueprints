@@ -32,7 +32,11 @@ import {
 	createCountupHoldPiece,
 	retimeCountupRevealPieceForShowClock,
 } from './helpers/countupReveal.js'
-import { armIdleLookPreviewForNext, armLastHeadlineHoldForNext } from './helpers/pgmLook.js'
+import {
+	armIdleLookPreviewForNext,
+	armLastHeadlineHoldForNext,
+	ensureNextWipeUsesIdleLookSlot,
+} from './helpers/pgmLook.js'
 import { createVmixRecordingPiece, createVmixRecordingStopPiece } from './helpers/studioCalibration.js'
 import { getRundown } from './rundown/index.js'
 import { syncIngestUpdateToPartInstance } from './syncIngestUpdateToPartInstance.js'
@@ -237,6 +241,9 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 			await ensureCountupHoldPiece(context, nextPartInstance, config)
 		}
 		if (config.casparcg.hypercomposed) {
+			// A wiped take must change the vMix PROGRAM input; repair segment-scoped
+			// A/B mistakes before the preview arm reads the next part's slot.
+			await ensureNextWipeUsesIdleLookSlot(context, config)
 			// Arm the on-air part's dormant preview piece with the actual next
 			// part's look media — follows re-nexts and crosses segment boundaries.
 			await armIdleLookPreviewForNext(context, config)

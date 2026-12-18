@@ -18,6 +18,7 @@ import {
 	armIdleLookPreviewForNext,
 	createIdleLookPreviewPiece,
 	createLookSlotSequence,
+	ensureNextWipeUsesIdleLookSlot,
 	finalizeHypercomposedPart,
 	getLookLayers,
 	IDLE_LOOK_PREVIEW_REARM_DELAY_MS,
@@ -28,6 +29,7 @@ import {
 import {
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
+	vmixOutgoingOffAirMs,
 	vmixStingerForWipeFile,
 } from '../base/showstyle/helpers/visionMixer.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
@@ -1001,6 +1003,279 @@ describe('vMix feed mode (look feed inputs)', () => {
 		const casparMappings = getCasparCGMappings({ studio: hybridCasparConfig })
 		expect(casparMappings[CasparCGLayers.CasparCGClipPlayer2]?.options).toMatchObject({ layer: 111 })
 		expect(casparMappings[CasparCGLayers.CasparCGClipPlayer2B]?.options).toMatchObject({ layer: 111 })
+	})
+	const isolatedWipePartOnLook = (input: number, preseedSequence = false) => {
+		const exportData = loadSmokeRundownExport()
+		const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-1'))
+		const lookLayers = getLookLayers(input === LOOK_A_INPUT ? 'A' : 'B')
+		const inputLayer = input === LOOK_A_INPUT ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB
+		const sequence = createLookSlotSequence()
+		if (preseedSequence) sequence.claimIdle()
+		return generateParts(vmixContext(feedConfig), intermediate, undefined, sequence)
+			.parts.map((generated) => ({ externalId: generated.part.externalId, pieces: generated.pieces }))
+			.find(
+				({ pieces }) =>
+					pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string)) &&
+					programObjects(pieces).some((obj) => obj.content.input === input) &&
+					objectsOf(pieces).some((obj) => obj.layer === inputLayer) &&
+					objectsOf(pieces).some((obj) => {
+						const media = obj.content as TSR.TimelineContentCCGMedia | undefined
+						return (
+							[String(lookLayers.clip), String(lookLayers.ilu)].includes(String(obj.layer)) &&
+							media?.type === TSR.TimelineContentTypeCasparCg.MEDIA &&
+							!!media.file &&
+							media.file !== 'EMPTY'
+						)
+					})
+			)
+	}
+
+	it('retargets a wiped next part when it was generated on the live look input', async () => {
+		// A lone regenerated segment has no editorial predecessor, so its first
+		// wiped look part claims A even when the actual on-air part already owns A.
+		const wrong = isolatedWipePartOnLook(LOOK_A_INPUT)
+		expect(wrong, 'smoke rundown needs a wiped look-A part with clip media').toBeDefined()
+		if (!wrong) return
+
+		const part = { externalId: wrong.externalId, title: 'Wrongly slotted next' } as IBlueprintPart
+		const instances = wrong.pieces.map((piece, index) => ({ _id: piece.externalId ?? `piece-${index}`, piece }))
+		const updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }> = []
+		const inserted: IBlueprintPiece[] = []
+		const warnings: string[] = []
+
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async () => ({ part }),
+				getPieceInstances: async () => instances,
+				updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+					updates.push({ id, piece })
+					return {}
+				},
+				insertPiece: async (_part: 'next', piece: IBlueprintPiece) => {
+					inserted.push(piece)
+					return {}
+				},
+				logWarning: (message: string) => warnings.push(message),
+			} as never,
+			feedConfig
+		)
+		expect(repaired).toBe(true)
+		expect(warnings[0]).toContain('Retargeted wiped part')
+
+		const repairedPieces = wrong.pieces.map((piece, index) => {
+			const id = piece.externalId ?? `piece-${index}`
+			const update = updates.find((candidate) => candidate.id === id)
+			return update ? ({ ...piece, content: update.piece.content } as IBlueprintPiece) : piece
+		})
+		repairedPieces.push(...inserted)
+		const repairedObjects = objectsOf(repairedPieces)
+
+		expect(programObjects(repairedPieces).map((obj) => obj.content.input)).toEqual([LOOK_B_INPUT])
+
+		const previews = repairedObjects
+			.filter((obj) => obj.layer === VMixLayers.VMixMePreview)
+			.sort(
+				(a, b) => ((a.enable as { start?: number }).start ?? 0) - ((b.enable as { start?: number }).start ?? 0)
+			) as Array<TimelineBlueprintExt<TSR.TimelineContentVMixPreview>>
+		expect(previews.length).toBeGreaterThanOrEqual(2)
+		expect(previews[0].content.input).toBe(LOOK_B_INPUT)
+		expect(previews[previews.length - 1].content.input).toBe(LOOK_A_INPUT)
+
+		const lookInputsB = repairedObjects.filter((obj) => obj.layer === VMixLayers.VMixLookInputB) as Array<
+			TimelineBlueprintExt<TSR.TimelineContentVMixInput>
+		>
+		expect(
+			lookInputsB.some(
+				(obj) => obj.content.layers?.[1]?.input === CAMERA_INPUT && obj.content.layers?.[2]?.input === 13
+			)
+		).toBe(true)
+
+		const clipA = String(getLookLayers('A').clip)
+		const iluA = String(getLookLayers('A').ilu)
+		const clipB = String(getLookLayers('B').clip)
+		const iluB = String(getLookLayers('B').ilu)
+		const liveClipIlu = repairedObjects.filter((obj) => {
+			const media = obj.content as TSR.TimelineContentCCGMedia | undefined
+			return (
+				media?.type === TSR.TimelineContentTypeCasparCg.MEDIA &&
+				!!media.file &&
+				media.file !== 'EMPTY' &&
+				[clipA, iluA, clipB, iluB].includes(String(obj.layer))
+			)
+		})
+		expect(liveClipIlu.length).toBeGreaterThan(0)
+		expect(liveClipIlu.every((obj) => [clipB, iluB].includes(String(obj.layer)))).toBe(true)
+
+		const offAirMs = vmixOutgoingOffAirMs(feedConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+		for (const layer of [clipA, iluA, String(getLookLayers('A').lowerThird)]) {
+			expect(
+				repairedObjects.some(
+					(obj) =>
+						String(obj.layer) === layer &&
+						(obj.content as TSR.TimelineContentCCGMedia).file === 'EMPTY' &&
+						!Array.isArray(obj.enable) &&
+						(obj.enable as { start?: number }).start === offAirMs &&
+						(obj.enable as { duration?: number }).duration === undefined
+				),
+				`missing open-ended outgoing EMPTY on ${layer}`
+			).toBe(true)
+		}
+		expect(
+			repairedObjects.some(
+				(obj) =>
+					[String(getLookLayers('A').doubleBoxLoop), String(getLookLayers('B').doubleBoxLoop)].includes(
+						String(obj.layer)
+					) && (obj.content as TSR.TimelineContentCCGMedia).file === 'EMPTY'
+			),
+			'db_loop must stay phase-locked and never receive EMPTY'
+		).toBe(false)
+
+		// The preview arm runs immediately after the repair in onSetAsNext. It
+		// must now see the retargeted media on the idle B channel, not refuse the
+		// arm as a same-slot take.
+		const previewUpdates: Array<{ id: string; piece: { content?: { timelineObjects?: unknown[] } } }> = []
+		const toInstances = (pieces: IBlueprintPiece[]) =>
+			pieces.map((piece, index) => ({ _id: piece.externalId ?? `piece-${index}`, piece }))
+		await armIdleLookPreviewForNext(
+			{
+				getPartInstance: async () => ({ part }),
+				getPieceInstances: async (which: 'current' | 'next') =>
+					toInstances(which === 'current' ? wrong.pieces : repairedPieces),
+				updatePieceInstance: async (id: string, piece: { content?: { timelineObjects?: unknown[] } }) => {
+					previewUpdates.push({ id, piece })
+					return {}
+				},
+			} as never,
+			feedConfig
+		)
+		const previewArm = previewUpdates.find((update) => update.id.endsWith('_lookidlepreview'))
+		const previewObjects = (previewArm?.piece.content?.timelineObjects ?? []) as TimelineBlueprintExt[]
+		expect(
+			previewObjects.some((obj) => {
+				const media = obj.content as TSR.TimelineContentCCGMedia | undefined
+				return (
+					[clipB, iluB].includes(String(obj.layer)) &&
+					media?.type === TSR.TimelineContentTypeCasparCg.MEDIA &&
+					!!media.file &&
+					media.file !== 'EMPTY' &&
+					media.playing === false
+				)
+			}),
+			'idle preview should clone retargeted media onto look B'
+		).toBe(true)
+	})
+
+	it('retargets a pre-show wiped part against the baseline look-B program input', async () => {
+		const wrong = isolatedWipePartOnLook(LOOK_B_INPUT, true)
+		expect(wrong, 'smoke rundown needs a pre-seeded wiped look-B part').toBeDefined()
+		if (!wrong) return
+
+		const part = { externalId: wrong.externalId, title: 'Pre-show wrong slot' } as IBlueprintPart
+		const instances = wrong.pieces.map((piece, index) => ({ _id: piece.externalId ?? `piece-${index}`, piece }))
+		const updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }> = []
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async (which: 'current' | 'next') => (which === 'next' ? { part } : undefined),
+				getPieceInstances: async (which: 'current' | 'next') => (which === 'next' ? instances : []),
+				updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+					updates.push({ id, piece })
+					return {}
+				},
+				insertPiece: async () => ({}),
+				logWarning: () => undefined,
+			} as never,
+			feedConfig
+		)
+
+		expect(repaired).toBe(true)
+		const programUpdate = updates.find(({ piece }) =>
+			(piece.content?.timelineObjects ?? []).some((obj) => obj.layer === VMixLayers.VMixMeProgram)
+		)
+		const program = programUpdate?.piece.content?.timelineObjects?.find(
+			(obj) => obj.layer === VMixLayers.VMixMeProgram
+		)
+		expect((program?.content as TSR.TimelineContentVMixProgram | undefined)?.input).toBe(LOOK_A_INPUT)
+	})
+
+	it('does not rewrite continued infinite pieces while retargeting the wiped part', async () => {
+		const wrong = isolatedWipePartOnLook(LOOK_A_INPUT)
+		expect(wrong).toBeDefined()
+		if (!wrong) return
+
+		const part = { externalId: wrong.externalId, title: 'Wrongly slotted next' } as IBlueprintPart
+		const instances = wrong.pieces.map((piece, index) => ({ _id: piece.externalId ?? `piece-${index}`, piece }))
+		const continuedIndex = instances.findIndex(
+			(instance) =>
+				instance.piece.sourceLayerId !== (SourceLayer.PgmWipe as string) &&
+				(instance.piece.content.timelineObjects ?? []).some((obj) => obj.layer === VMixLayers.VMixLookInputA)
+		)
+		expect(continuedIndex).toBeGreaterThanOrEqual(0)
+		const continuedId = instances[continuedIndex]._id
+		instances[continuedIndex] = {
+			...instances[continuedIndex],
+			infinite: {
+				infinitePieceId: 'infinite-piece',
+				fromPreviousPart: true,
+				infiniteInstanceId: 'infinite-instance',
+				infiniteInstanceIndex: 1,
+			},
+		} as (typeof instances)[number]
+		const updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }> = []
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async () => ({ part }),
+				getPieceInstances: async () => instances,
+				updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+					updates.push({ id, piece })
+					return {}
+				},
+				insertPiece: async () => ({}),
+				logWarning: () => undefined,
+			} as never,
+			feedConfig
+		)
+
+		expect(repaired).toBe(true)
+		expect(updates.some((update) => update.id === continuedId)).toBe(false)
+	})
+
+	it('leaves a wiped next part unchanged when it already targets the idle look input', async () => {
+		const next = parts.find(
+			({ pieces }) =>
+				pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string)) &&
+				programObjects(pieces).some((obj) => obj.content.input === LOOK_A_INPUT)
+		)
+		expect(next).toBeDefined()
+		if (!next) return
+
+		const currentPieces = JSON.parse(JSON.stringify(next.pieces)) as IBlueprintPiece[]
+		for (const obj of objectsOf(currentPieces)) {
+			if (obj.layer === VMixLayers.VMixMeProgram) {
+				;(obj.content as TSR.TimelineContentVMixProgram).input = LOOK_B_INPUT
+			}
+		}
+		const part = { externalId: next.externalId, title: 'Already idle' } as IBlueprintPart
+		const toInstances = (pieces: IBlueprintPiece[]) =>
+			pieces.map((piece, index) => ({ _id: piece.externalId ?? `piece-${index}`, piece }))
+		const updates: unknown[] = []
+
+		const repaired = await ensureNextWipeUsesIdleLookSlot(
+			{
+				getPartInstance: async () => ({ part }),
+				getPieceInstances: async (which: 'current' | 'next') =>
+					toInstances(which === 'current' ? currentPieces : next.pieces),
+				updatePieceInstance: async (...args: unknown[]) => {
+					updates.push(args)
+					return {}
+				},
+				insertPiece: async () => ({}),
+				logWarning: () => undefined,
+			} as never,
+			feedConfig
+		)
+
+		expect(repaired).toBe(false)
+		expect(updates).toHaveLength(0)
 	})
 })
 
