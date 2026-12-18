@@ -19,7 +19,7 @@ import { parseConfig } from '../helpers/config.js'
 import { createDebugChannelLabelTimeline } from '../helpers/debugChannelLabels.js'
 import { DOUBLEBOX_LOOP_FILE } from '../helpers/doubleboxLoop.js'
 import { vmixLayerTransformFromFill } from '../helpers/pgmCamera.js'
-import { CALIBRATION_FRAME_FILE, LED_TEST_FRAME_FILE } from '../helpers/studioCalibration.js'
+import { resolveRehearsalCalibration } from '../helpers/studioCalibration.js'
 import {
 	getVmixCameraInput,
 	getVmixCleanGfxInput,
@@ -64,29 +64,7 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 			// EMPTY (createStudioCalibrationClearPiece). LED gets the
 			// presenter-alignment test frame; the on-air look channel (B)
 			// gets the DoubleBox frame so framing can be checked live on PGM.
-			literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-				id: '',
-				enable: { while: `.${TimelineObjClassesCore.RundownRehearsal}` },
-				priority: 0,
-				layer: CasparCGLayers.CasparCGLedTestframe,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-					file: LED_TEST_FRAME_FILE,
-				},
-			}),
-			literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-				id: '',
-				enable: { while: `.${TimelineObjClassesCore.RundownRehearsal}` },
-				priority: 0,
-				layer: CasparCGLayers.CasparCGLookCalibFrame,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-					file: CALIBRATION_FRAME_FILE,
-					loop: true,
-				},
-			}),
+			...getRehearsalCalibrationFrames(config),
 
 			...createDebugChannelLabelTimeline(config),
 
@@ -107,6 +85,49 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 			}),
 		],
 	}
+}
+
+/**
+ * Rehearsal-only calibration frames (LED test frame, look-B DoubleBox frame),
+ * configurable via studio `rehearsalCalibration`. Killed at the first Take by
+ * the per-part OutOnRundownEnd EMPTY (createStudioCalibrationClearPiece).
+ */
+function getRehearsalCalibrationFrames(config: StudioConfig): TimelineBlueprintExt[] {
+	const { ledTestFrameFile, lookFrameFile } = resolveRehearsalCalibration(config)
+	const rehearsal = { while: `.${TimelineObjClassesCore.RundownRehearsal}` }
+	const objects: TimelineBlueprintExt[] = []
+	if (ledTestFrameFile) {
+		objects.push(
+			literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
+				id: '',
+				enable: rehearsal,
+				priority: 0,
+				layer: CasparCGLayers.CasparCGLedTestframe,
+				content: {
+					deviceType: TSR.DeviceType.CASPARCG,
+					type: TSR.TimelineContentTypeCasparCg.MEDIA,
+					file: ledTestFrameFile,
+				},
+			})
+		)
+	}
+	if (lookFrameFile) {
+		objects.push(
+			literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
+				id: '',
+				enable: rehearsal,
+				priority: 0,
+				layer: CasparCGLayers.CasparCGLookCalibFrame,
+				content: {
+					deviceType: TSR.DeviceType.CASPARCG,
+					type: TSR.TimelineContentTypeCasparCg.MEDIA,
+					file: lookFrameFile,
+					loop: true,
+				},
+			})
+		)
+	}
+	return objects
 }
 
 /**
@@ -163,7 +184,7 @@ function getVMixProgramBaseline(config: StudioConfig): TimelineBlueprintExt[] {
 			// under db_loop). Any Take that claims look B replaces this baseline
 			// INPUT object, clearing the calibration layer. On air the monoscope
 			// must never show on air.
-			if (cameraInput > 0 && slot === 'B') {
+			if (cameraInput > 0 && slot === 'B' && resolveRehearsalCalibration(config).cameraOnLookB) {
 				const rehearsalLayers: TSR.VMixLayers = { ...layers }
 				rehearsalLayers[1] = {
 					input: cameraInput,

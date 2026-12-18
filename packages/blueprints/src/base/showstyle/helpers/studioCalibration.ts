@@ -22,17 +22,44 @@ export const LED_TEST_FRAME_FILE = 'assets/testframe'
  */
 export const CALIBRATION_FRAME_FILE = 'loops/db_loop'
 
+export interface ResolvedRehearsalCalibration {
+	/** Caspar file for the LED test frame; undefined = layer disabled. */
+	ledTestFrameFile: string | undefined
+	/** Caspar file for the look-B calibration frame; undefined = layer disabled. */
+	lookFrameFile: string | undefined
+	/** Rehearsal camera under the look-B feed. */
+	cameraOnLookB: boolean
+}
+
+/** Studio `rehearsalCalibration` with defaults applied (defaults = historical behaviour). */
+export function resolveRehearsalCalibration(config?: StudioConfig): ResolvedRehearsalCalibration {
+	const raw = config?.rehearsalCalibration
+	if (raw?.enabled === false) return { ledTestFrameFile: undefined, lookFrameFile: undefined, cameraOnLookB: false }
+	const file = (value: string | undefined, fallback: string) => {
+		const trimmed = (value ?? fallback).trim()
+		return trimmed === '' ? undefined : trimmed
+	}
+	return {
+		ledTestFrameFile: file(raw?.ledTestFrameFile, LED_TEST_FRAME_FILE),
+		lookFrameFile: file(raw?.lookFrameFile, CALIBRATION_FRAME_FILE),
+		cameraOnLookB: raw?.cameraOnLookB !== false,
+	}
+}
+
 /**
  * OutOnRundownEnd EMPTYs on the calibration layers so the baseline testframe /
  * look-B db_loop dies with the first Take, whichever part is taken first.
  * Emitted into every part — the spare calibration layers (LED 114, BG B 119)
  * are never touched by show pieces, so these clears cannot fight them.
  */
-export function createStudioCalibrationClearPiece(partExternalId: string, config?: StudioConfig): IBlueprintPiece {
-	const calibrationLayers: CasparCGLayers[] = [
-		CasparCGLayers.CasparCGLedTestframe,
-		CasparCGLayers.CasparCGLookCalibFrame,
-	]
+export function createStudioCalibrationClearPiece(
+	partExternalId: string,
+	config?: StudioConfig
+): IBlueprintPiece | undefined {
+	const calibration = resolveRehearsalCalibration(config)
+	const calibrationLayers: CasparCGLayers[] = []
+	if (calibration.ledTestFrameFile) calibrationLayers.push(CasparCGLayers.CasparCGLedTestframe)
+	if (calibration.lookFrameFile) calibrationLayers.push(CasparCGLayers.CasparCGLookCalibFrame)
 	// vMix feed mode: the pre-first-Take calibration camera is look-B input layer 3.
 	// The baseline INPUT object is priority 0 while:1, so the first Take on slot B
 	// wins by being a piece — but a first Take on slot A would leave layer 3 alive
@@ -41,7 +68,7 @@ export function createStudioCalibrationClearPiece(partExternalId: string, config
 	const calibrationInputObjects: TimelineBlueprintExt[] = []
 	const feedB = config ? getVmixLookFeedInput(config, 'B') : 0
 	const cameraInput = config ? getVmixCameraInput(config) : 0
-	if (feedB > 0 && cameraInput > 0) {
+	if (calibration.cameraOnLookB && feedB > 0 && cameraInput > 0) {
 		calibrationInputObjects.push(
 			literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
 				id: '',
@@ -59,6 +86,8 @@ export function createStudioCalibrationClearPiece(partExternalId: string, config
 			})
 		)
 	}
+	// Nothing calibrated (disabled / all layers off): nothing to clear.
+	if (!calibrationLayers.length && !calibrationInputObjects.length) return undefined
 	return literal<IBlueprintPiece>({
 		enable: { start: 0 },
 		externalId: `${partExternalId}_calibration_clear`,

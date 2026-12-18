@@ -348,7 +348,8 @@ export function generateParts(
 		// Baseline carries the studio calibration look (LED testframe + look-B
 		// db_loop/cam). Any part can be the first Take, so every part EMPTYs the
 		// spare calibration layers — OutOnRundownEnd keeps them dead to show end.
-		newPart.pieces.push(createStudioCalibrationClearPiece(rawPart.payload.externalId, studioConfig))
+		const calibrationClear = createStudioCalibrationClearPiece(rawPart.payload.externalId, studioConfig)
+		if (calibrationClear) newPart.pieces.push(calibrationClear)
 		// Editorial skip / float from Rundown Editor — Sofie must not take these parts.
 		if (floatedOrSkipped) {
 			newPart.part.floated = true

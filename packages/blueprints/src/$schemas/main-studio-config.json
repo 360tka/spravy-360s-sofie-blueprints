@@ -372,6 +372,40 @@
 			"default": 380,
 			"min": 0
 		},
+		"rehearsalCalibration": {
+			"type": "object",
+			"title": "RehearsalCalibrationConfig",
+			"description": "Rehearsal-only calibration frames (optional; defaults apply)",
+			"ui:category": "Output topology",
+			"ui:title": "Rehearsal calibration",
+			"ui:description": "Calibration objects shown from rundown activation until the first Take, in rehearsal only. Never shown on air.",
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"default": true,
+					"ui:title": "Enable rehearsal calibration",
+					"ui:description": "Master switch. Off removes the LED test frame, the look-B calibration frame and the look-B calibration camera."
+				},
+				"ledTestFrameFile": {
+					"type": "string",
+					"default": "assets/testframe",
+					"ui:title": "LED test frame file",
+					"ui:description": "CasparCG media path (no extension) played on the LED channel for presenter alignment. Empty disables just this layer."
+				},
+				"lookFrameFile": {
+					"type": "string",
+					"default": "loops/db_loop",
+					"ui:title": "Look-B calibration frame file",
+					"ui:description": "CasparCG media path (no extension) looped on the look-B channel to check DoubleBox framing on PGM. Empty disables just this layer."
+				},
+				"cameraOnLookB": {
+					"type": "boolean",
+					"default": true,
+					"ui:title": "Calibration camera on look B",
+					"ui:description": "Show the camera under the look-B feed, framed into the DoubleBox window, while rehearsing (vMix only)."
+				}
+			}
+		},
 		"casparcgMediaFolder": {
 			"type": "string",
 			"ui:title": "CasparCG media folder",

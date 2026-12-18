@@ -20,6 +20,7 @@ export interface StudioConfig {
 	previewRenderer: string
 	casparcgLatency: number
 	wipePlayoutLatencyMs?: number
+	rehearsalCalibration?: RehearsalCalibrationConfig
 	casparcgMediaFolder: string
 	ingestMediaFolder: string
 	httpProxyBaseUrl: string
@@ -125,6 +126,15 @@ export interface VmixProgramConfig {
 export interface AudioLevelsConfig {
 	headlineSfxVolume?: number
 	countupVolume?: number
+}
+/**
+ * Rehearsal-only calibration frames (optional; defaults apply)
+ */
+export interface RehearsalCalibrationConfig {
+	enabled?: boolean
+	ledTestFrameFile?: string
+	lookFrameFile?: string
+	cameraOnLookB?: boolean
 }
 
 /**

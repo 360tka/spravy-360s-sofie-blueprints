@@ -127,9 +127,77 @@ describe('studio calibration baseline', () => {
 	})
 })
 
+describe('rehearsal calibration config', () => {
+	const withCalibration = (rehearsalCalibration: StudioConfig['rehearsalCalibration']): StudioConfig => ({
+		...vmixStudioConfig,
+		rehearsalCalibration,
+	})
+	const rehearsalLookB = (objs: TimelineBlueprintExt[]) =>
+		objs.filter((obj) => obj.layer === VMixLayers.VMixLookInputB)
+
+	it('defaults reproduce the historical frames and camera', () => {
+		for (const config of [vmixStudioConfig, withCalibration({})]) {
+			const objs = baselineObjects(config)
+			expect((objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)?.content as any).file).toBe(
+				'assets/testframe'
+			)
+			expect((objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)?.content as any).file).toBe(
+				'loops/db_loop'
+			)
+			expect(rehearsalLookB(objs)).toHaveLength(2)
+			expect(createStudioCalibrationClearPiece('p', config)?.content.timelineObjects).toHaveLength(3)
+		}
+	})
+
+	it('uses custom files', () => {
+		const objs = baselineObjects(withCalibration({ ledTestFrameFile: 'x/led', lookFrameFile: 'x/look' }))
+		expect(
+			(objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)?.content as TSR.TimelineContentCCGMedia)
+				.file
+		).toBe('x/led')
+		expect(
+			(
+				objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)
+					?.content as TSR.TimelineContentCCGMedia
+			).file
+		).toBe('x/look')
+	})
+
+	it('an empty file drops just that layer, in baseline and clear piece', () => {
+		const config = withCalibration({ ledTestFrameFile: '' })
+		const objs = baselineObjects(config)
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)).toBeUndefined()
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)).toBeDefined()
+		const layers = (createStudioCalibrationClearPiece('p', config)?.content.timelineObjects ?? []).map((o) =>
+			String(o.layer)
+		)
+		expect(layers).not.toContain(CasparCGLayers.CasparCGLedTestframe)
+		expect(layers).toContain(CasparCGLayers.CasparCGLookCalibFrame)
+	})
+
+	it('cameraOnLookB:false drops the rehearsal camera variant', () => {
+		const config = withCalibration({ cameraOnLookB: false })
+		expect(rehearsalLookB(baselineObjects(config))).toHaveLength(1)
+		const layers = (createStudioCalibrationClearPiece('p', config)?.content.timelineObjects ?? []).map((o) =>
+			String(o.layer)
+		)
+		expect(layers).not.toContain(VMixLayers.VMixLookInputB)
+	})
+
+	it('enabled:false emits no calibration objects and no clear piece', () => {
+		const config = withCalibration({ enabled: false })
+		const objs = baselineObjects(config)
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)).toBeUndefined()
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)).toBeUndefined()
+		expect(rehearsalLookB(objs)).toHaveLength(1)
+		expect(createStudioCalibrationClearPiece('p', config)).toBeUndefined()
+	})
+})
+
 describe('studio calibration clear piece', () => {
 	it('EMPTYs all calibration layers, lasting until rundown end', () => {
 		const piece = createStudioCalibrationClearPiece('part1')
+		if (!piece) throw new Error('expected a clear piece')
 		expect(piece.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		const layers = (piece.content.timelineObjects ?? []).map((obj) => String(obj.layer))
 		expect(layers.sort()).toEqual(

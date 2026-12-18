@@ -339,7 +339,7 @@ const HEADLINE_ILU_FULLSCREEN_FILL = {
 export const DEFAULT_POCASIE_BG_FILE = 'assets/bg_pocasie'
 
 /** Default Caspar mixer volume for ILU MEDIA when RE leaves volume unset. */
-export const DEFAULT_ILU_VOLUME = 0.5
+export const DEFAULT_ILU_VOLUME = 0.1
 
 /** Default city rows when RE weather piece has no `cities` JSON (matches gfx/pocasie.html). */
 export const DEFAULT_POCASIE_CITIES = [
