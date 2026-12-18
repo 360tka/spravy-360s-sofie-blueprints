@@ -76,6 +76,7 @@ type ArmUpdate = { id: string; piece: { content?: { timelineObjects?: unknown[] 
 type ArmPart = {
 	part: { externalId: string; inTransition?: { previousPartKeepaliveDuration?: number } }
 	pieces: IBlueprintPiece[]
+	invalidReason?: { key: string }
 }
 
 function armObjects(
@@ -96,7 +97,7 @@ function mockArmContext(current: ArmPart | undefined, next: ArmPart | undefined,
 	return {
 		getPartInstance: async (which: 'current' | 'next') => {
 			const part = which === 'current' ? current : next
-			return part ? { part: part.part } : undefined
+			return part ? { part: part.part, invalidReason: part.invalidReason } : undefined
 		},
 		getPieceInstances: async (which: 'current' | 'next') => toInstances(which === 'current' ? current : next),
 		updatePieceInstance: async (id: string, piece: { content?: { timelineObjects?: unknown[] } }) => {
@@ -130,6 +131,26 @@ function fakeLookMediaPiece(layer: string, file: string): IBlueprintPiece {
 			],
 		},
 	} as unknown as IBlueprintPiece
+}
+
+/** Placeholder with one previously-armed stale clone on the B clip layer. */
+function createStaleArmedPreviewPiece(): IBlueprintPiece {
+	const placeholder = createIdleLookPreviewPiece('part-current')
+	placeholder.content.timelineObjects = [
+		{
+			id: '',
+			enable: { start: 0 },
+			layer: LOOK_B_LAYERS.clip,
+			priority: 3,
+			content: {
+				deviceType: TSR.DeviceType.CASPARCG,
+				type: TSR.TimelineContentTypeCasparCg.MEDIA,
+				file: 'clips/stale',
+				playing: false,
+			},
+		},
+	] as never
+	return placeholder
 }
 
 function pgmRouteChannel(
@@ -623,6 +644,47 @@ describe('pgmLook look-kind channels + route', () => {
 		)
 		expect(midUpdates).toEqual([])
 
+		// Next = intro but Take-blocked (incomplete repair) → a previously armed
+		// hold must disarm rather than hold a headline for a part that cannot air.
+		const prearmedPieces = last.pieces.map((piece) =>
+			piece.externalId?.endsWith('_headline_hold')
+				? {
+						...piece,
+						content: {
+							...piece.content,
+							timelineObjects: [
+								{
+									id: '',
+									enable: { start: 0 },
+									layer: CasparCGLayers.CasparCGIluPlayer,
+									priority: 2,
+									content: {
+										deviceType: TSR.DeviceType.CASPARCG,
+										type: TSR.TimelineContentTypeCasparCg.MEDIA,
+										file: 'clips/HEADLINE3',
+									},
+								},
+							],
+						},
+					}
+				: piece
+		) as unknown as IBlueprintPiece[]
+		const invalidUpdates: ArmUpdate[] = []
+		await armLastHeadlineHoldForNext(
+			mockArmContext(
+				{ part: last.part, pieces: prearmedPieces },
+				{
+					part: intro.parts[0].part,
+					pieces: intro.parts[0].pieces,
+					invalidReason: { key: 'vMix look-slot repair is incomplete; re-select this part before taking it' },
+				},
+				invalidUpdates
+			)
+		)
+		const invalidArm = invalidUpdates.find((update) => update.id.endsWith('_headline_hold'))
+		expect(invalidArm, 'a Take-blocked intro next must disarm the hold').toBeDefined()
+		expect(armObjects(invalidArm)).toEqual([])
+
 		// The intro part's dedicated-channel EMPTY lands ~1 s in (open-ended hard
 		// cut — no CG STOP slide-out), keeping the postrolled L3D on screen until then.
 		const introClear = intro.parts[0].pieces.find((piece) => piece.externalId?.endsWith('_l3d_clear'))
@@ -732,22 +794,8 @@ describe('pgmLook look-kind channels + route', () => {
 	})
 
 	it('clears an armed preview when re-nexting to a part with no look media', async () => {
-		const placeholder = createIdleLookPreviewPiece('part-current')
 		// A previously-armed clone — must be cleared when the new next has no media.
-		placeholder.content.timelineObjects = [
-			{
-				id: '',
-				enable: { start: 0 },
-				layer: LOOK_B_LAYERS.clip,
-				priority: 3,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-					file: 'clips/stale',
-					playing: false,
-				},
-			},
-		] as never
+		const placeholder = createStaleArmedPreviewPiece()
 		const current = {
 			part: { externalId: 'part-current' },
 			pieces: [fakeLookMediaPiece(LOOK_A_LAYERS.clip, 'clips/live'), placeholder],
@@ -758,6 +806,25 @@ describe('pgmLook look-kind channels + route', () => {
 		const clear = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 		expect(clear).toBeDefined()
 		expect(armObjects(clear)).toEqual([])
+	})
+
+	it('disarms the idle preview when the next part is Take-blocked', async () => {
+		// A previously-armed clone — must be cleared while the next part cannot air.
+		const placeholder = createStaleArmedPreviewPiece()
+		const current = {
+			part: { externalId: 'part-current' },
+			pieces: [fakeLookMediaPiece(LOOK_A_LAYERS.clip, 'clips/live'), placeholder],
+		}
+		const next = {
+			part: { externalId: 'part-next' },
+			pieces: [fakeLookMediaPiece(LOOK_B_LAYERS.clip, 'clips/next')],
+			invalidReason: { key: 'vMix look-slot repair is incomplete; re-select this part before taking it' },
+		}
+		const updates: ArmUpdate[] = []
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		const arm = updates.find((update) => update.id.endsWith('_lookidlepreview'))
+		expect(arm, 'a Take-blocked next must disarm, never arm').toBeDefined()
+		expect(armObjects(arm)).toEqual([])
 	})
 
 	it("selects the next part's media slot, ignoring outgoing EMPTY clears", async () => {
@@ -827,23 +894,9 @@ describe('pgmLook look-kind channels + route', () => {
 	})
 
 	it('clears a stale preview when the next part targets the live slot', async () => {
-		const placeholder = createIdleLookPreviewPiece('part-current')
 		// A previously-armed clone on slot B — must be cleared when re-nexting to
 		// a same-slot (live A) part.
-		placeholder.content.timelineObjects = [
-			{
-				id: '',
-				enable: { start: 0 },
-				layer: LOOK_B_LAYERS.clip,
-				priority: 3,
-				content: {
-					deviceType: TSR.DeviceType.CASPARCG,
-					type: TSR.TimelineContentTypeCasparCg.MEDIA,
-					file: 'clips/stale',
-					playing: false,
-				},
-			},
-		] as never
+		const placeholder = createStaleArmedPreviewPiece()
 		const current = {
 			part: { externalId: 'part-current' },
 			pieces: [fakeLookMediaPiece(LOOK_A_LAYERS.clip, 'clips/live'), placeholder],
