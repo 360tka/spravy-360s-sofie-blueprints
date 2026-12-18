@@ -90,7 +90,7 @@ export function generateCameraPart(
 	const clips = parseClipsFromObjects(context, config, part.objects)
 
 	// Start the DoubleBox frame on first DoubleBox Take (not Intro) so headlines/MOD stay fullscreen.
-	// Fullscreen cam gets companion bg_loop on the Full look clip layer (CSV: headlines / Privítanie).
+	// The DoubleBox frame is intentionally part of the DoubleBox part type (see createDoubleBoxLoopPiece).
 	if (doubleBox) {
 		pieces.push(createDoubleBoxLoopPiece(context, config, part.payload.externalId))
 	}

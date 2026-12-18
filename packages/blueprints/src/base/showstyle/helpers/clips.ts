@@ -94,12 +94,12 @@ export const WIPE_COVER_CENTER_OFFSET_MS = WIPE_FRAME_MS / 2
 
 /**
  * Caspar decode / compositor lag from Take (hot PLAY after LOADBG) until wipe
- * frame 0 is actually on PGM. `route://` and look MEDIA switch instantly at their
+ * frame 0 is actually on PGM. vMix program cuts and look MEDIA switch instantly at their
  * enable times, so the air cut must be editorial file-ms + this latency.
  *
  * With default {@link WIPE_CUT_POINT_MS} 380, baseline **380 ms** lands Resolve’s
  * cover centre (~780–800 ms wall) under PRELOAD. Cold PLAY without LOADBG is 40–60f
- * and cannot be absorbed by the cover window — wipe overlay uses explicit
+ * and cannot be absorbed by the cover window — the wipe uses explicit
  * playing:false + Sofie EffectsPlayer PRELOAD so Take is always a hot PLAY.
  * Adjust via studio Setting `wipePlayoutLatencyMs` if the baseline stack drifts —
  * not by padding RE cutPoint. Each wipe file has its own PGM EffectsPlayer layer

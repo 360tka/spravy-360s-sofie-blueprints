@@ -38,8 +38,8 @@ export function vmixLayerTransformFromFill(fill: TSR.Mixer['fill']): Pick<TSR.VM
 
 /**
  * vMix owns the live camera. Look CAM is layer 1 of the look's vMix input,
- * placed from the Caspar FILL. The look bg_loop layers are unused (the Caspar
- * look channels carry no bg_loop baseline).
+ * placed from the Caspar FILL. The Caspar look channels carry no bg_loop
+ * baseline.
  * With `lookAFeedInput`/`lookBFeedInput` set, the NDI look feed goes on layer 2 ABOVE the
  * camera (the look input is a composite/virtual input in vMix) — graphics key over the
  * camera through the transparent cutout. Without it the camera layers on top of the feed

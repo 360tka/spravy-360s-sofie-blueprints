@@ -95,7 +95,7 @@ function isLookBearingPartType(type: PartType | null): boolean {
 
 /**
  * Physical look channel for this Take: claim the **idle** opposite of peek so
- * compose MEDIA always LOADBGs off-air before PGM `route://` flips. Editorial
+ * compose MEDIA always LOADBGs off-air before the vMix program cut. Editorial
  * DoubleBox vs Full is {@link lookKindForPart} (FILL / db_loop) — not A/B lock.
  *
  * Floated / skipped parts must not update look-slot history — they never go on-air.
@@ -197,7 +197,7 @@ export function generateParts(
 				setVmixBedForPartGeneration(context.rundownId, declared.bed)
 			}
 		}
-		// Peek BEFORE claim. Default peek is B — baseline PGM is `route://4`, so the
+		// Peek BEFORE claim. Default peek is B — the baseline on-air look is B, so the
 		// first look-bearing Take claims idle A and LOADBGs off-air before the route flips.
 		// Until the first claim, previousLookSlot is undefined (baseline underlay only).
 		const previousLookSlot = lookSlots.hasClaimed() ? lookSlots.peek() : undefined

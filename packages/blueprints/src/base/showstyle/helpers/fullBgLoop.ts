@@ -14,9 +14,13 @@ export const FULL_BG_LOOP_FILE = DEFAULT_BG_LOOP_FILE
 /**
  * Look companion `loops/bg_loop` on the dedicated bg_loop layer (110), under SYN clips
  * (111) and CAM (115). Uses {@link CasparCGLayers.CasparCGLookBgLoop} so
- * {@link remapLookLayers} sends it to LookBgLoopB on Full. Baseline already PLAYs
- * sticky loops on both looks; this WithinPart piece re-asserts under weather /
- * headlines when a higher-priority EMPTY would otherwise win.
+ * {@link remapLookLayers} sends it to LookBgLoopB on Full.
+ *
+ * Not a standalone element: it is injected only for the weather look
+ * (`wipe_pocasie`, see pgmLook.ts), i.e. driven by the editorial weather wipe
+ * piece. It restores the weather map's bg_loop underlay that the look clear
+ * EMPTY would otherwise remove; it never airs outside that look.
+ * WithinPart, so it re-asserts under weather / headlines when a higher-priority EMPTY would otherwise win.
  */
 export function createFullBgLoopPiece(
 	context: ICommonContext,

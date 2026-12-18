@@ -49,12 +49,12 @@ export enum SourceLayer {
 	 */
 	PgmWipe = 'pgm_wipe',
 	/**
-	 * Hidden PGM route bus (look CUT). Wiped Takes use {@link SourceLayer.PgmWipe} for the same
-	 * Caspar route layer so operators still see the wipe label.
+	 * Hidden look-cut marker (look CUT). Wiped Takes use {@link SourceLayer.PgmWipe} for the same
+	 * layer so operators still see the wipe label.
 	 */
 	PgmRoute = 'pgm_route',
 	/**
-	 * Hidden Caspar EMPTY helper (L3D auto-hide, wipe_pocasie ch4 CLEAR, leave-weather ILU).
+	 * Hidden Caspar EMPTY helper (L3D auto-hide, wipe_pocasie look CLEAR, leave-weather ILU).
 	 * Must not use {@link SourceLayer.GFX}: GFX is in exclusiveGroup `pgm` and would prune SYN VO.
 	 * Must not share {@link SourceLayer.PgmLowerThird} with the incoming L3D (same-start prune).
 	 */

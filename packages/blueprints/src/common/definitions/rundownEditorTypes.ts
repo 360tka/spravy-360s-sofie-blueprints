@@ -13,7 +13,7 @@ export const RUNDOWN_EDITOR_GRAPHIC_PIECE_TYPES = [
 	'doublebox-ilu',
 	/**
 	 * Závěr avízo ILU — LED 115 over `bg_loop` (like headline ILU). CAM1 and
-	 * `l3d-odporucanie` stay on PGM via the Full look; do not route://4 onto LED.
+	 * `l3d-odporucanie` stay on PGM via the Full look; do not route onto LED.
 	 */
 	'ilu-zaver',
 	'l3d-headline',

@@ -109,8 +109,8 @@ function isDoubleboxIlu(object: GraphicObjectBase): boolean {
 }
 
 /**
- * Závěr avízo ILU — windowed (~60–68%) alpha on LED 115 over baseline `bg_loop`.
- * CAM1 and `l3d-odporucanie` stay on the Full look (PGM). Never `route://4` on LED
+ * Závěr avízo ILU — windowed (~60–68%) alpha on LED 115 over the editorial `bg_loop`.
+ * CAM1 and `l3d-odporucanie` stay on the Full look (PGM). Never routed onto LED
  * (that put CAM1 on the wall).
  */
 function isIluZaver(object: GraphicObjectBase): boolean {
@@ -680,7 +680,7 @@ function getGraphicTlObject(
 	}
 
 	// Počasie: transparent HTML over Full-look stack:
-	// bg_loop stays on ClipPlayer2 (baseline / fullBgLoop); bg_pocasie on ILU layer above it;
+	// bg_loop stays on ClipPlayer2 (editorial bg-loop / fullBgLoop); bg_pocasie on ILU layer above it;
 	// city-card HTML on PGM L3D.
 	if (isPocasieGraphic(object)) {
 		const fullscreenVisionMixerInput = getClipPlayerInput(config)

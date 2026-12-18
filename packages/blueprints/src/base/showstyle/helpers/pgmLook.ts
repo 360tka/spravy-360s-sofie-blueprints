@@ -101,7 +101,7 @@ export const LOOK_ILU_HARD_CUT_CLEAR_MS = 380
 
 /**
  * Same-slot / cross-slot hard cuts: delay incoming look PLAY (and cross-slot
- * `route://` flip) by this many ms so previous keepalive can cover Caspar's
+ * vMix program cut) by this many ms so previous keepalive can cover Caspar's
  * cold-PLAY seam. Two frames @50fps.
  *
  * Must stay **strictly less** than {@link LOOK_HARD_CUT_KEEPALIVE_MS} — abutting
@@ -119,12 +119,12 @@ export const LOOK_HARD_CUT_OVERLAP_MS = LOOK_HARD_CUT_INCOMING_DELAY_MS
  * Floor for Caspar cold PLAY→first-frame on look clips after LOAD/PAUSE is not
  * available (same-slot hard cuts). Operator Caspar logs (2026-09-28): Latency
  * 4–14 frames @50fps on SYN/ILU. Keepalive must cover delay + this floor or
- * baseline Full `loops/bg_loop` fills the hole on `route://4`.
+ * the look feed shows a black hole at the vMix program cut.
  */
 export const LOOK_HARD_CUT_CASPAR_LATENCY_MS = WIPE_FRAME_MS * 14
 
 /**
- * Extra frames past the Caspar latency floor before cross-slot `route://` flips.
+ * Extra frames past the Caspar latency floor before cross-slot vMix program cuts.
  * Abutting first-frame === route (#120/#122) still blinked black when Latency hit
  * the 14f ceiling after hot-PLAY at {@link LOOK_HARD_CUT_INCOMING_DELAY_MS}.
  * Capture audit (DB/ILU TARABA → SYN CLUSTER KOLIKOVA): +1f headroom removed the
@@ -137,7 +137,7 @@ export const LOOK_HARD_CUT_ROUTE_HEADROOM_MS = WIPE_FRAME_MS * 4
 /**
  * Hold previous look MEDIA this long into the next hard-cut Take.
  * delay + Caspar latency floor + route headroom so same-slot cold PLAY / cross-slot
- * hot-PLAY cannot open a seam filled by baseline `bg_loop` or black.
+ * hot-PLAY cannot open a black seam.
  * Cross-slot idle looks use {@link applyHardCutIdleLookHotCue} instead (LOADBG).
  */
 export const LOOK_HARD_CUT_KEEPALIVE_MS =
@@ -157,7 +157,7 @@ export const LOOK_HARD_CUT_POSTROLL_MS = LOOK_ILU_HARD_CUT_CLEAR_MS + LOOK_HARD_
  * GABIKA AVIZO→FERENCAK needed ~2f lead (#123); ESTOK→cifare still showed the cut
  * **3f too late** under that lead — raise to **5f** so cold-PLAY first frame meets
  * cover. Cover window is 4f @50fps (Resolve source frames 19–20), so a take that
- * only needed 2f stays inside cover. Wipe overlay / PGM route keep the full air cut.
+ * only needed 2f stays inside cover. The vMix stinger / program cut keep the full air cut.
  * Leave-weather Full→ZAVER skips this lead (see {@link LEAVE_WEATHER_WIPE_AIR_CUT_LAG_MS}).
  */
 export const SAME_SLOT_WIPE_AIR_CUT_LEAD_MS = WIPE_FRAME_MS * 5
@@ -305,14 +305,14 @@ export function isDoubleBoxLook(rawType: string | undefined, objects: SomeObject
 /**
  * Tracks the last on-air look slot so non-look parts (Remote / DVE) can
  * peek a stable underlay. Look-bearing Takes claim the **idle** opposite of peek
- * (ping-pong) so compose MEDIA always LOADBGs off-air before `route://` flips.
+ * (ping-pong) so compose MEDIA always LOADBGs off-air before the vMix program cut.
  */
 export interface LookSlotSequence {
 	/** Remember the slot used by the latest look-bearing (or intro) part. */
 	claim(slot: LookSlot): LookSlot
 	/** Claim the idle channel (opposite of {@link peek}). */
 	claimIdle(): LookSlot
-	/** Last claimed slot, or `'B'` (baseline PGM `route://4`) if none yet — does not change state. */
+	/** Last claimed slot, or `'B'` (baseline on-air look) if none yet — does not change state. */
 	peek(): LookSlot
 	/** True after at least one look-bearing / intro claim this generation. */
 	hasClaimed(): boolean
@@ -334,7 +334,7 @@ export function createLookSlotSequence(): LookSlotSequence {
 			return idle
 		},
 		peek(): LookSlot {
-			// Default B — baseline PGM is `route://4`; first look-bearing claims idle A.
+			// Default B — the baseline on-air look is B; first look-bearing claims idle A.
 			return last ?? 'B'
 		},
 		hasClaimed(): boolean {
@@ -534,14 +534,14 @@ function delayHardCutLookMedia(pieces: IBlueprintPiece[], delayMs: number): void
 
 /**
  * Cross-slot hard cut onto the **idle** look channel: LOAD/PAUSE compose MEDIA from
- * Take, then hot PLAY at `playAtMs`. The PGM `route://` flip is delayed separately
+ * Take, then hot PLAY at `playAtMs`. The vMix program cut is delayed separately
  * (see {@link LOOK_HARD_CUT_KEEPALIVE_MS}) so the first frame is ready before PGM
- * leaves the previous channel — otherwise baseline Full `loops/bg_loop` (or black)
+ * leaves the previous channel — otherwise black
  * flashes for Caspar Latency 4–14f.
  *
  * Same pattern as wiped {@link applyL3dTakeOffsets} `preloadIdleLookMedia`. Skips
  * EMPTY, L3D templates, and continuous `db_loop`. Preserves editorial `seek` on
- * clips; defaults to 0 only when unset. Look CAM `route://5` is unchanged (no seek).
+ * clips; defaults to 0 only when unset. Look CAM input is unchanged (no seek).
  */
 function applyHardCutIdleLookHotCue(pieces: IBlueprintPiece[], playAtMs: number): void {
 	if (playAtMs < 0) return
@@ -566,13 +566,13 @@ function applyHardCutIdleLookHotCue(pieces: IBlueprintPiece[], playAtMs: number)
 /**
  * Explicit LOADBG → hot PLAY: `playing: false` cues Caspar LOAD/PAUSE, then a
  * keyframe sets `playing: true` at `playAtMs` (object-relative). Sofie Lookahead
- * PRELOAD copies strip keyframes without `preserveForLookahead`, so EffectsPlayer
+ * PRELOAD copies strip keyframes without `preserveForLookahead`, so the Caspar
  * PRELOAD LOADBGs the paused cue while Next; Take applies the PLAY keyframe hot.
  * Idle look layers (lookahead NONE) use the same pattern with `playAtMs` = air cut
- * so LOAD runs from Take under the sting and PLAY is hot when `route://` flips.
+ * so LOAD runs from Take under the sting and PLAY is hot at the vMix program cut.
  *
- * Pass `revealMixer: true` when the object arms at opacity 0 (wipe overlay + sticky
- * baseline) so Take raises opacity/volume with the PLAY — never MIXER OPACITY 1
+ * Pass `revealMixer: true` when the object arms at opacity 0 (wipe cover + sticky
+ * look underlay) so Take raises opacity/volume with the PLAY — never MIXER OPACITY 1
  * while still paused (that ghost-flashed wipe frame 0 on Take).
  *
  * Keep the PLAY keyframe bare (playing only). casparcg-state attaches transitions to
@@ -608,15 +608,15 @@ function applyCasparHotPlayCue(
 }
 
 /**
- * Map story looks onto BG A / BG B (physical ping-pong) and hold PGM on a full-channel route.
- * Wiped Takes PLAY wipe on PGM EffectsPlayer and hard-cut MEDIA `route://N` at the wipe
+ * Map story looks onto BG A / BG B (physical ping-pong) and hold the on-air look in vMix.
+ * Wiped Takes run the vMix stinger and hard-cut look MEDIA at the wipe
  * cut point. Look **kind** (DoubleBox vs Full) drives FILL / db_loop / clears; look
  * **slot** is the idle channel claimed this Take so compose MEDIA always LOADBGs
- * off-air before `route://` flips. Hard cuts re-assert `route://N` with no transition.
- * Logo / intro stay on PGM above the route.
+ * off-air before the vMix program cut. Hard cuts switch the program input with no transition.
+ * Logo / intro stay on the clean-GFX feed above the look.
  *
  * During wipe SFX, mute Caspar mixer volume on SYN/ILU/look clip layers so only the wipe
- * bed is audible (Sisyfos ForceMute alone does not duck route:// clip audio).
+ * bed is audible (Sisyfos ForceMute alone does not duck look clip audio).
  */
 export function finalizeHypercomposedPart(
 	context: ICommonContext,
@@ -705,7 +705,7 @@ export function finalizeHypercomposedPart(
 	// After look ping-pong this path is rare — every look-bearing Take claims idle.
 	// Lead the look cut so first frame meets cover — except leave-weather, which lags
 	// past the air cut instead (weather teardown + classical wipe after wipe_pocasie).
-	// Wipe overlay / PGM route / countup keep the full air cut (route unchanged on
+	// The vMix program cut / countup keep the full air cut (unchanged on
 	// Full→Full ZAVER; countup uses wipeCutPointMs below).
 	const wipeLookCutMs = leaveWeatherUnderWipe
 		? Math.min(wipeDurationMs, wipeCutPointMs + LEAVE_WEATHER_WIPE_AIR_CUT_LAG_MS)
@@ -717,10 +717,10 @@ export function finalizeHypercomposedPart(
 		? Math.min(wipeDurationMs, wipeLookCutMs + LOOK_HARD_CUT_OVERLAP_MS)
 		: wipeLookCutMs
 	// On-air wipe air cut. Leave-weather into a wiped Full (ZAVER) must hold the
-	// outgoing weather picture under the sting until cover is solid — the PGM route
-	// switch, the outgoing-weather clear, the idle look hot-PLAY and the countup must
-	// all land at leaveWeatherHideMs, not the bare air cut. Without this the route
-	// flips at the air cut (~780) a frame before the wipe fully covers and the weather
+	// outgoing weather picture under the sting until cover is solid — the vMix program
+	// cut, the outgoing-weather clear, the idle look hot-PLAY and the countup must
+	// all land at leaveWeatherHideMs, not the bare air cut. Without this the program
+	// cut lands at the air cut (~780) a frame before the wipe fully covers and the weather
 	// map/cities visibly drop out of PGM early (leave-weather lag was previously only
 	// reflected in keepalive + an idle-slot clear, never the actual on-screen cut).
 	const wipeRouteCutMs = leaveWeatherUnderWipe ? leaveWeatherHideMs : wipeCutPointMs
@@ -754,18 +754,18 @@ export function finalizeHypercomposedPart(
 		}
 		rampVmixLookClipAudio(pieces, stingCoverMs)
 		// Countup reveal must land when the sting is fully done — not at Take (AMCP
-		// showed PLAY countup → route:// → wipe first-frame when reveal was at 0) and
+		// showed PLAY countup → program cut → wipe first-frame when reveal was at 0) and
 		// not at the cover cut, where it led the first L3D-tema by ~2 s on air. The
 		// tema enters as the wipe ends, so the countup joins it from the right there.
 		delayCountupRevealToWipeEnd(pieces, stingCoverMs, config)
 	} else if (previousLookSlot !== undefined) {
 		// Hard cut (same-slot or cross-slot): hold previous look past the incoming
-		// delay so Caspar cold-PLAY cannot open a black / bg_loop seam. Keepalive
+		// delay so Caspar cold-PLAY cannot open a black seam. Keepalive
 		// covers delay + measured Caspar Latency floor + route headroom (same-slot
 		// cannot LOADBG over on-air). Cross-slot idle looks LOADBG from Take and
-		// hot-PLAY with route://. Do **not** raise look `prerollDuration` here —
+		// hot-PLAY at the vMix program cut. Do **not** raise look `prerollDuration` here —
 		// Sofie toPartDelay would hold Camera/ILU (~1500 ms) past keepalive and open
-		// a black / bg_loop hole on Full↔DB hard cuts (AMCP: LOAD at Take, route://
+		// a black hole on Full↔DB hard cuts (AMCP: LOAD at Take, program cut
 		// ~1.8s later). Idle LOADBG needs no Sofie preroll; same-slot cold-PLAYs at
 		// LOOK_HARD_CUT_INCOMING_DELAY_MS under keepalive.
 		part.inTransition = {
@@ -802,7 +802,7 @@ export function finalizeHypercomposedPart(
 			: L3D_OUT_MS + earliestObjectTimeMs
 	const l3dClearDurationMs = hasIncomingLookL3d ? l3dOnAirMs(earliestLookL3dObjectTimeMs) : undefined
 	// Leave-weather into wiped ZAVER: hold previous weather L3D until cover is solid —
-	// not cleared at Take while wipe overlay is still loading. Wipe-only GFX shells
+	// not cleared at Take while the wipe is still loading. Wipe-only GFX shells
 	// keep L3D CLEAR at Take. Require an *active* on-air ilu-zaver piece — an
 	// ad-lib-only ingest hit must not delay L3D CLEAR on unrelated wiped GFX.
 	// The outgoing look stays on PGM through the transition (sting cover / hard-cut
@@ -866,7 +866,7 @@ export function finalizeHypercomposedPart(
 	// Full channel under the sting. EMPTY the clip layer only when this part has
 	// no incoming clip MEDIA (clear leftover SYN) or for wipe_pocasie (prio-3 weather
 	// bg_loop). Story Takes with clip MEDIA must not EMPTY — prio-2 EMPTY evicts
-	// idle LOADBG (`preloadIdleLookMedia`) and lets baseline `loops/bg_loop` flash
+	// idle LOADBG (`preloadIdleLookMedia`) and lets the look channel flash black
 	// at the air cut (operator 2026-09-28). Full→Full must also not EMPTY the live
 	// clip (black blink). Never EMPTY look CAM when this part owns it.
 	if (hasWipe && lookKind === 'full' && !sameLookChannel) {
@@ -957,6 +957,8 @@ export function finalizeHypercomposedPart(
 	}
 
 	if (wipePocasie) {
+		// Intentionally part of the weather look: injected only when the editorial
+		// `wipe_pocasie` wipe piece is present (not a standalone element).
 		// Priority 3 WithinPart bg_loop — must beat clip EMPTY (prio 2) that now lasts
 		// through the sting, so weather underlay wins at the cover cut.
 		const bgLoop = createFullBgLoopPiece(context, config, partExternalId)
@@ -969,7 +971,7 @@ export function finalizeHypercomposedPart(
 
 	applyL3dTakeOffsets(pieces, hasWipe ? wipeDurationMs : 0, wipePocasie, wipeLookCutMs, {
 		// Idle look channel under the sting: LOAD/PAUSE all compose MEDIA from Take so
-		// PLAY at the air cut is hot when route://N flips. Same-slot (rare after ping-pong)
+		// PLAY at the air cut is hot at the vMix program cut. Same-slot (rare after ping-pong)
 		// must not early-LOAD (replaces on-air under the wipe); wipeLookCutMs leads the
 		// cold PLAY by SAME_SLOT_WIPE_AIR_CUT_LEAD_MS so cover centre meets first frame.
 		// Weather L3D / L3D CLEAR stay on the full air cut (wipeRouteCutMs) — do not
@@ -987,7 +989,7 @@ export function finalizeHypercomposedPart(
 	})
 
 	// Wiped ZAVER: LED `ilu-zaver` lands at leaveWeatherHideMs under cover — with the
-	// WX hide and route flip, not at Take before wipe frame 0. Ad-lib-only ingest
+	// WX hide and program cut, not at Take before wipe frame 0. Ad-lib-only ingest
 	// must not delay other LED ILU (e.g. headline) sitting on the same Caspar layer.
 	// When the avízo is already on the LED (zaver Cam/SYN interleave — the piece is
 	// OutOnRundownEnd and continues through non-zaver parts), delaying would EMPTY
@@ -1286,7 +1288,7 @@ function shouldClearLookCamera(pieces: IBlueprintPiece[]): boolean {
 	return false
 }
 
-/** Layers whose Caspar MEDIA audio rides the PGM route and must duck under wipe SFX. */
+/** Layers whose Caspar MEDIA audio rides the look feed and must duck under wipe SFX. */
 const EDITORIAL_AUDIO_LOOK_LAYERS = new Set<string>([
 	CasparCGLayers.CasparCGClipPlayer2,
 	CasparCGLayers.CasparCGClipPlayer2B,
@@ -1524,9 +1526,9 @@ function shiftEnableStartIfAtTake(obj: { enable?: unknown }, delayMs: number): v
  * On Take: previous L3D is EMPTYed (see {@link appendL3dLayerClear}) so keepalive
  * cannot stack two templates. Incoming L3Ds ADD after a gap — never CG UPDATE.
  *
- * Wiped Takes: wipe overlay covers from 0. Look MEDIA (clips / CAM / Full ILU /
+ * Wiped Takes: the vMix stinger covers from 0. Look MEDIA (clips / CAM / Full ILU /
  * weather map / bg_loop) hard-cuts at the look cut so same-channel rebuilds are not
- * visible under a still-open route. Incoming L3Ds ADD after the sting ends so the
+ * visible under a still-open look. Incoming L3Ds ADD after the sting ends so the
  * in-anim is not buried under wipe SFX — except `wipe_pocasie`, where weather GFX
  * lands at the **full air cut** (CLEAR duration aligns with that instant). Same-slot
  * look MEDIA may lead by {@link SAME_SLOT_WIPE_AIR_CUT_LEAD_MS}; do not advance the
@@ -1534,8 +1536,8 @@ function shiftEnableStartIfAtTake(obj: { enable?: unknown }, delayMs: number): v
  *
  * Look compose MEDIA under wipe ({@link applyCasparHotPlayCue}):
  * - **Idle look channel** (Full↔DB / DB→Full): LOAD/PAUSE from Take, then keyframe
- *   `playing: true` at the full air cut so the first frame is ready when `route://N`
- *   flips (no cold PLAY lag). Clip audio stays ducked for the sting
+ *   `playing: true` at the full air cut so the first frame is ready at the vMix
+ *   program cut (no cold PLAY lag). Clip audio stays ducked for the sting
  *   ({@link muteEditorialClipAudioDuringWipe}).
  * - **Same look channel** (DB→DB / Full→Full): delay incoming PLAY to
  *   `wipeLookCutMs` (caller passes air cut − {@link SAME_SLOT_WIPE_AIR_CUT_LEAD_MS})
@@ -2977,7 +2979,7 @@ function buildL3dLayerClearObjects(
 }
 
 /**
- * Full logical CLEAR of the Full look (ch4): EMPTY leftover SYN/CAM/`db_loop` so
+ * Full logical CLEAR of the Full look: EMPTY leftover SYN/CAM/`db_loop` so
  * `wipe_pocasie` cannot keep the last sport VID playing under weather HTML.
  * Weather keeps ILU (`bg_pocasie`) + L3D; those layers are not EMPTYed for the part.
  * When `clipClearMs` is set, clip EMPTY is finite so {@link createFullBgLoopPiece} can
@@ -3031,7 +3033,7 @@ function appendPgmLayerClearPiece(
 		literal<IBlueprintPiece>({
 			enable: { start: 0 },
 			externalId: `${partExternalId}_l3d_clear`,
-			name: clearsL3d ? 'L3D CLEAR (auto-hide previous)' : 'Look CLEAR (ch4 layers)',
+			name: clearsL3d ? 'L3D CLEAR (auto-hide previous)' : 'Look CLEAR',
 			lifespan: PieceLifespan.WithinPart,
 			sourceLayerId: SourceLayer.PgmLayerClear,
 			outputLayerId: getOutputLayerForSourceLayer(SourceLayer.PgmLayerClear),
