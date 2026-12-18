@@ -21,7 +21,6 @@ import { parseConfig } from '../helpers/config.js'
 import { createDebugChannelLabelTimeline } from '../helpers/debugChannelLabels.js'
 import { DOUBLEBOX_LOOP_FILE } from '../helpers/doubleboxLoop.js'
 import { DVEDesigns, DVELayouts } from '../helpers/dve.js'
-import { LED_POD_HEADLINE_FILE } from '../helpers/ledPodHeadline.js'
 import {
 	createCameraIngestBaselineTimeline,
 	createDoubleBoxBaselineCameraTimeline,
@@ -160,23 +159,9 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 									}),
 								]),
 						...(vmixProgram ? [] : getCasparProgramBaseline(config)),
-						// LED pod underlay for opening headlines — visible from Activate/Rehearsal
-						// (not only after first Take). Cleared on first DoubleBox Take.
-						literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-							id: '',
-							enable: { while: 1 },
-							priority: 0,
-							layer: CasparCGLayers.CasparCGLedPodHeadline,
-							content: {
-								deviceType: TSR.DeviceType.CASPARCG,
-								type: TSR.TimelineContentTypeCasparCg.MEDIA,
-								file: LED_POD_HEADLINE_FILE,
-								loop: true,
-							},
-						}),
 						// Studio calibration until the first Take — rehearsal only
 						// (`.rundown_rehersal` class on the core rundown_status object).
-						// On air the LED keeps bg_loop + pod_headline and look B stays
+						// On air the LED keeps bg_loop and look B stays
 						// bg_loop. Killed at first Take by the per-part OutOnRundownEnd
 						// EMPTY (createStudioCalibrationClearPiece). LED gets the
 						// presenter-alignment test frame; the on-air look channel (B)
@@ -329,7 +314,7 @@ function getVMixProgramBaseline(config: StudioConfig): TimelineBlueprintExt[] {
 			// is inside the feed, so the frame keys the camera into the window (Cam1
 			// under db_loop). Any Take that claims look B replaces this baseline
 			// INPUT object, clearing the calibration layer. On air the monoscope
-			// must never show: only bg_loop + pod_headline until the first Take.
+			// must never show: only bg_loop until the first Take.
 			if (cameraInput > 0 && slot === 'B') {
 				const rehearsalLayers: TSR.VMixLayers = { ...layers }
 				rehearsalLayers[1] = {

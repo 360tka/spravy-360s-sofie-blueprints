@@ -13,6 +13,7 @@ import { t } from '../../../common/util.js'
 import { AllProps, PartProps, SegmentProps, SegmentType } from '../definitions/index.js'
 import { DEFAULT_BG_LOOP_FILE, isLayeredVideoObject, normalizeLayeredVideoFileName } from '../helpers/clips.js'
 import { DEFAULT_OUTRO_FILE } from '../helpers/graphics.js'
+import { LED_POD_HEADLINE_FILE } from '../helpers/ledPodHeadline.js'
 import { getDemoClipPath } from '../helpers/mediaPackages.js'
 import { createInvalidProps } from '../spreadsheet-parsers/invalid.js'
 import { parseCamera } from './camera.js'
@@ -173,10 +174,12 @@ export function normalizeEditorIngestPart(
 			const hasExplicitFileName =
 				typeof piece.attributes.fileName === 'string' && Boolean(piece.attributes.fileName.trim())
 			const rawFileName =
-				(typeof piece.attributes.fileName === 'string' && piece.attributes.fileName.trim()) ||
-				(playLayer === 'background' ? DEFAULT_BG_LOOP_FILE : '') ||
-				(playLayer === 'wipe' ? DEFAULT_WIPE_FILE : '') ||
-				(playLayer === 'effects' && layeredType === 'outro' ? DEFAULT_OUTRO_FILE : '')
+				playLayer === 'led-pod'
+					? LED_POD_HEADLINE_FILE
+					: (typeof piece.attributes.fileName === 'string' && piece.attributes.fileName.trim()) ||
+						(playLayer === 'background' ? DEFAULT_BG_LOOP_FILE : '') ||
+						(playLayer === 'wipe' ? DEFAULT_WIPE_FILE : '') ||
+						(playLayer === 'effects' && layeredType === 'outro' ? DEFAULT_OUTRO_FILE : '')
 			const fileName = rawFileName ? normalizeLayeredVideoFileName(playLayer, rawFileName) : ''
 
 			piece.objectType = ObjectType.Video

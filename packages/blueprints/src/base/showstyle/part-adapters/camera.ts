@@ -21,7 +21,6 @@ import { createDoubleBoxLoopPiece } from '../helpers/doubleboxLoop.js'
 import { createFullBgLoopPiece } from '../helpers/fullBgLoop.js'
 import { parseGraphicsFromObjects, partHasHeadlineIlu } from '../helpers/graphics.js'
 import { createHeadlineSfxPiece } from '../helpers/headlineSfx.js'
-import { createLedPodHeadlineClearPiece } from '../helpers/ledPodHeadline.js'
 import {
 	createLookCameraTimelineContent,
 	createVMixLookCameraTimelineObjects,
@@ -125,8 +124,6 @@ export function generateCameraPart(
 		pieces.push(createDoubleBoxLoopPiece(context, config, part.payload.externalId))
 		if (!part.payload.float && !part.payload.skip && countupRevealClaim.claim(context.rundownId)) {
 			pieces.push(createCountupRevealPiece(context, config, part.payload.externalId))
-			// Drop baseline LED pod — headlines are over; countup owns PGM chrome now.
-			pieces.push(createLedPodHeadlineClearPiece(part.payload.externalId))
 		}
 	} else if (config.casparcg.hypercomposed && !usesVmixProgram(config)) {
 		// vMix look channels carry no bg_loop (weather keeps its own via wipe_pocasie).

@@ -57,11 +57,6 @@ import {
 } from '../helpers/graphics.js'
 import { HEADLINE_SFX_FIRST_DELAY_MS, HEADLINE_SFX_NEXT_DELAY_MS } from '../helpers/headlineSfx.js'
 import {
-	createLedPodHeadlineClearPiece,
-	createLedPodHeadlinePiece,
-	segmentUsesLedPodHeadline,
-} from '../helpers/ledPodHeadline.js'
-import {
 	createIdleLookPreviewPiece,
 	createLookAudioResetPiece,
 	delayLedBgLoopZoomToWipeCut,
@@ -363,25 +358,6 @@ export function generateParts(
 		}
 		if (!floatedOrSkipped && partHasIluZaverObject(rawPart.objects)) {
 			ledAvizoOnAir = true
-		}
-		if (
-			studioConfig.casparcg.hypercomposed &&
-			segmentUsesLedPodHeadline({
-				name: intermediateSegment.payload.name,
-				externalId: intermediateSegment.payload.externalId,
-			})
-		) {
-			newPart.pieces.push(createLedPodHeadlinePiece(partContext, studioConfig, rawPart.payload.externalId))
-		} else if (
-			studioConfig.casparcg.hypercomposed &&
-			(isLookBearingPartType(rawPart.type) || rawPart.type === PartType.Intro)
-		) {
-			// Baseline PLAYs pod_headline forever (prio 0). DoubleBox CLEAR is OutOnRundownEnd,
-			// but Sofie timeline rebuilds between SJV/ŠPORT Takes briefly let baseline win —
-			// operators saw pod_headline.png flash on the LED. Re-assert EMPTY on every
-			// non-headline look part so layer 112 stays dark. Intro hides the pod the
-			// moment the znelka starts playing (pod lives only through the headlines).
-			newPart.pieces.push(createLedPodHeadlineClearPiece(rawPart.payload.externalId))
 		}
 		if (studioConfig.casparcg.hypercomposed) {
 			// Baseline carries the studio calibration look (LED testframe + look-B

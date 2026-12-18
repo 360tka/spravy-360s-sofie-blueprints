@@ -300,7 +300,8 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		expect(countupTl?.keyframes?.[1]?.content).toMatchObject({
 			data: { seconds: 100, showCounter: true },
 		})
-		expect(result.pieces.some((piece) => piece.externalId.endsWith('_led_pod_headline_clear'))).toBe(true)
+		// The pod is editorial now: it dies at the headlines-segment boundary, no clear pieces.
+		expect(result.pieces.some((piece) => piece.externalId.endsWith('_led_pod_headline_clear'))).toBe(false)
 
 		const wipe = findLivePgmRouteObj([{ content: { timelineObjects: timeline } }])
 		expect(wipe, 'wipe must hard-cut MEDIA route://3 under the PGM overlay').toBeDefined()

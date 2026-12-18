@@ -40,7 +40,7 @@ export interface VideoObject extends BaseObject {
 }
 
 /** Caspar play routing for layered video pieces from the Rundown Editor. */
-export type VideoPlayLayer = 'effects' | 'background' | 'wipe'
+export type VideoPlayLayer = 'effects' | 'background' | 'wipe' | 'led-pod'
 
 export type VideoObjectAttributes = {
 	fileName?: string

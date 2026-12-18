@@ -401,7 +401,7 @@ describe('casparV2Graphics', () => {
 		expect(countup).toBeUndefined()
 	})
 
-	it('plays assets/pod_headline on LED from Activate (baseline)', () => {
+	it('does not play assets/pod_headline from the baseline — it is an editorial pod-headline piece now', () => {
 		const baseline = getBaseline(mockRundownContext())
 		const pod = baseline.timelineObjects?.find(
 			(obj) =>
@@ -410,13 +410,7 @@ describe('casparV2Graphics', () => {
 				'type' in obj.content &&
 				obj.content.type === TSR.TimelineContentTypeCasparCg.MEDIA
 		)
-		expect(pod?.enable).toEqual({ while: 1 })
-		expect(pod?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'assets/pod_headline',
-			loop: true,
-		})
+		expect(pod).toBeUndefined()
 	})
 
 	it('does not start gfx/logo-bug HTML in rundown baseline', () => {

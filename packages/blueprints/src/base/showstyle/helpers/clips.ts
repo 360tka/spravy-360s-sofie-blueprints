@@ -17,6 +17,7 @@ import { CasparCGLayers, SisyfosLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { getAudioObjectOnLayer } from './audio.js'
 import { getPlaybackForceMuteChannels, getWipeForceMuteChannels } from './backgroundMusic.js'
+import { createLedPodHeadlinePiece } from './ledPodHeadline.js'
 import {
 	createMediaFileExpectedPackage,
 	DAILY_CLIP_PATH_PATTERN,
@@ -426,7 +427,7 @@ export function getVideoPlayLayer(object: VideoObject): VideoPlayLayer | undefin
 		return undefined
 	}
 	const normalized = raw.toLowerCase()
-	if (normalized === 'effects' || normalized === 'background' || normalized === 'wipe') {
+	if (normalized === 'effects' || normalized === 'background' || normalized === 'wipe' || normalized === 'led-pod') {
 		return normalized
 	}
 	return undefined
@@ -660,6 +661,10 @@ export function parseLayeredVideosFromObjects(
 
 		if (hypercomposed && playLayer === 'wipe' && (object.objectTime ?? 0) !== earliestWipeTime) {
 			return []
+		}
+
+		if (playLayer === 'led-pod') {
+			return [createLedPodHeadlinePiece(context, config, object.id, object.objectTime ?? 0)]
 		}
 
 		const rawFileName =
