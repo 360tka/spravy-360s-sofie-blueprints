@@ -4,7 +4,6 @@ import { ExpectedPackage, ICommonContext, TSR } from '@sofie-automation/blueprin
 
 import { PartType } from '../base/showstyle/definitions/index.js'
 import { normalizeLayeredVideoFileName, parseLayeredVideosFromObjects } from '../base/showstyle/helpers/clips.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import {
 	CASPARCG_PACKAGE_CONTAINER_ID,
@@ -525,7 +524,7 @@ describe('spravy-v3-smoke expectedPackages', () => {
 			.filter((part) => part.type === PartType.Camera)
 			.flatMap((part) => {
 				const partContext = new PartContext(segmentContext, part.payload.externalId)
-				const result = generateCameraPart(partContext, part as never, createCountupRevealClaim())
+				const result = generateCameraPart(partContext, part as never)
 				return result.pieces.flatMap(
 					(piece) =>
 						piece.expectedPackages?.map((pkg) =>

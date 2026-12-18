@@ -10,11 +10,11 @@ import { usesVmixProgram } from './visionMixer.js'
 
 /**
  * PGM logo + elapsed-seconds counter — `gfx/logo-counter` HTML template on the
- * logo layer. Not in baseline: CG ADD starts hidden on the first DoubleBox Take
- * ({@link createCountupRevealPiece}) so headlines / L3D-mod never show it; a CG
- * UPDATE reveals it from the right when the wipe ends, together with the first
- * L3D-tema. Further UPDATEs carry exact `seconds` values at the milestones
- * below, each with a counting tick on the dedicated tick layers.
+ * logo layer. Editorial only: generated from the rundown's `logo-bug`
+ * (Počítadlo) piece ({@link createCountupRevealPiece}), never from baseline or
+ * part-type automation. CG ADD starts hidden; a CG UPDATE reveals it from the
+ * right when the wipe ends. Further UPDATEs carry exact `seconds` values at the
+ * milestones below, each with a counting tick on the dedicated tick layers.
  */
 export const PGM_COUNTUP_TEMPLATE = 'gfx/logo-counter'
 /** Compatibility export for older imports; this is now a template path, not a media file. */
@@ -44,87 +44,6 @@ export function getCountupVolume(config: StudioConfig): number {
 		return Math.min(1, Math.max(0, raw))
 	}
 	return usesVmixProgram(config) ? 0.5 : 1
-}
-
-/** Per-generation claim — one reveal per rundown, re-emitted when its owning segment regenerates. */
-export interface CountupRevealClaim {
-	claim(rundownId: string): boolean
-	isRevealed(rundownId: string): boolean
-	beginSegment(rundownId: string, segmentId: string): void
-}
-
-interface CountupRevealState {
-	hasReveal: boolean
-	revealSegmentId?: string
-	currentSegmentId?: string
-	claimedInCurrentSegment: boolean
-}
-
-/**
- * Fresh claim set for one generation. The first DoubleBox segment owns the reveal;
- * entering that same segment again means Core regenerated it, so its replacement
- * pieces must include the countup again. Other segments never receive a duplicate.
- */
-export function createCountupRevealClaim(): CountupRevealClaim {
-	const states = new Map<string, CountupRevealState>()
-	const stateFor = (rundownId: string): CountupRevealState => {
-		let state = states.get(rundownId)
-		if (!state) {
-			state = { hasReveal: false, claimedInCurrentSegment: false }
-			states.set(rundownId, state)
-		}
-		return state
-	}
-	return {
-		beginSegment(rundownId: string, segmentId: string): void {
-			const state = stateFor(rundownId)
-			state.currentSegmentId = segmentId
-			state.claimedInCurrentSegment = false
-		},
-		claim(rundownId: string): boolean {
-			const state = stateFor(rundownId)
-			if (state.hasReveal && state.revealSegmentId !== state.currentSegmentId) return false
-			if (state.claimedInCurrentSegment) return false
-			state.hasReveal = true
-			state.revealSegmentId = state.currentSegmentId
-			state.claimedInCurrentSegment = true
-			return true
-		},
-		isRevealed(rundownId: string): boolean {
-			return states.get(rundownId)?.hasReveal === true
-		},
-	}
-}
-
-/** Rundown id for the active blueprint generation (set by {@link beginCountupRevealGeneration}). */
-let activeCountupRevealGenerationRundownId: string | undefined
-
-const countupRevealClaimsByRundownId = new Map<string, CountupRevealClaim>()
-
-/** Start a fresh countup-reveal generation for this rundown (called from getRundown). */
-export function beginCountupRevealGeneration(rundownId: string): void {
-	countupRevealClaimsByRundownId.delete(rundownId)
-	activeCountupRevealGenerationRundownId = rundownId
-}
-
-/** Shared claim for all segments in the current rundown generation. */
-export function getCountupRevealClaimForGeneration(rundownId: string): CountupRevealClaim {
-	if (activeCountupRevealGenerationRundownId !== rundownId) {
-		beginCountupRevealGeneration(rundownId)
-	}
-
-	let claim = countupRevealClaimsByRundownId.get(rundownId)
-	if (!claim) {
-		claim = createCountupRevealClaim()
-		countupRevealClaimsByRundownId.set(rundownId, claim)
-	}
-	return claim
-}
-
-/** Test helper — vitest shares the module between cases. */
-export function resetCountupRevealGenerationForTests(): void {
-	countupRevealClaimsByRundownId.clear()
-	activeCountupRevealGenerationRundownId = undefined
 }
 
 type CountupTemplateTimelineObject = TimelineBlueprintExt<TSR.TimelineContentCCGTemplate>
@@ -223,7 +142,7 @@ function countupTickTimelineObjects(
 }
 
 /** Timeline object for the reveal copy or the pause-hold override. */
-function countupTimelineObject(mode: 'reveal' | 'hold'): CountupTemplateTimelineObject {
+function countupTimelineObject(mode: 'reveal' | 'hold', revealOffsetMs = 0): CountupTemplateTimelineObject {
 	const hidden = mode === 'reveal'
 	const priority = mode === 'hold' ? 4 : 2
 	return literal<CountupTemplateTimelineObject>({
@@ -237,11 +156,15 @@ function countupTimelineObject(mode: 'reveal' | 'hold'): CountupTemplateTimeline
 			counterWindowSeconds: COUNTUP_COUNTER_WINDOW_SECONDS,
 			...(mode === 'hold' ? { hold: true } : {}),
 		}),
-		...(mode === 'reveal' ? { keyframes: countupRevealKeyframes() } : {}),
+		...(mode === 'reveal' ? { keyframes: countupRevealKeyframes(revealOffsetMs) } : {}),
 	})
 }
 
-/** Shared piece factory for the reveal copy. */
+/**
+ * Shared piece factory for the reveal copy. The piece itself starts at the part
+ * start (CG ADD hidden must exist before any UPDATE can land); `startMs` is the
+ * editorial reveal offset — the authored `start` of the Počítadlo piece.
+ */
 function createCountupPiece(
 	context: ICommonContext,
 	config: StudioConfig,
@@ -253,7 +176,7 @@ function createCountupPiece(
 	const startMs = Math.max(0, options?.startMs ?? 0)
 	return literal<IBlueprintPiece>({
 		enable: {
-			start: startMs,
+			start: 0,
 		},
 		externalId: `${partExternalId}${COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX}`,
 		name,
@@ -261,7 +184,7 @@ function createCountupPiece(
 		sourceLayerId: SourceLayer.Logo,
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Logo),
 		content: {
-			timelineObjects: [countupTimelineObject(mode), ...countupTickTimelineObjects(config, 0)],
+			timelineObjects: [countupTimelineObject(mode, startMs), ...countupTickTimelineObjects(config, startMs)],
 		},
 		expectedPackages: [
 			createMediaFileExpectedPackage(context, COUNTUP_TICKS_PACKAGE_FILE, [
@@ -274,9 +197,9 @@ function createCountupPiece(
 }
 
 /**
- * Add `gfx/logo-counter` hidden on first DoubleBox Take. On wiped Takes
- * {@link delayCountupRevealToWipeEnd} moves the reveal UPDATE to the end of the
- * wipe; the template then animates in from the right with the first L3D-tema.
+ * Add `gfx/logo-counter` hidden at the editorial Počítadlo piece's part. On
+ * wiped Takes {@link delayCountupRevealToWipeEnd} moves the reveal UPDATE to
+ * the end of the wipe; the template then animates in from the right.
  */
 export function createCountupRevealPiece(
 	context: ICommonContext,
@@ -433,12 +356,20 @@ export function delayCountupRevealToWipeEnd(pieces: IBlueprintPiece[], wipeEndMs
 		if (!piece.externalId?.endsWith(COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX)) continue
 		piece.enable = { start: 0 }
 		const timelineObjects = piece.content.timelineObjects ?? []
+		let skipPiece = false
 		for (const obj of timelineObjects) {
 			if (String(obj.layer) !== (CasparCGLayers.CasparCGGraphicsLogo as string)) continue
 			const content = obj.content as TSR.TimelineContentCCGTemplate
 			if (content.type !== TSR.TimelineContentTypeCasparCg.TEMPLATE) continue
+			// A nonzero authored `start` is an explicit editorial override and fires at
+			// that exact offset — even ahead of the wipe end (bg-loop convention).
+			if (countupRevealOffsetMs(obj as CountupTemplateTimelineObject) > 0) {
+				skipPiece = true
+				break
+			}
 			;(obj as CountupTemplateTimelineObject).keyframes = countupRevealKeyframes(revealAtMs)
 		}
+		if (skipPiece) continue
 		piece.content.timelineObjects = [
 			...timelineObjects.filter((obj) => !isCountupTickObject(obj as TimelineBlueprintExt)),
 			...countupTickTimelineObjects(config, revealAtMs),

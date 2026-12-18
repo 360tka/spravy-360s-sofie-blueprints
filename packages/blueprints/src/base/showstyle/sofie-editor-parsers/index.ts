@@ -151,9 +151,6 @@ export function normalizeEditorIngestPart(
 	partName: string | undefined,
 	segmentType: SegmentType
 ): void {
-	// Logo + countup: first DoubleBox Take reveals `gfx/logo-counter` (not baseline / not per-part gfx/logo-bug).
-	partPayload.pieces = partPayload.pieces.filter((piece) => piece.objectType.trim().toLowerCase() !== 'logo-bug')
-
 	partPayload.pieces.forEach((piece) => {
 		if ((piece.objectType as ObjectType) === ObjectType.Graphic) {
 			piece.clipName = normalizeGenericGraphicTemplate(piece.attributes.template)

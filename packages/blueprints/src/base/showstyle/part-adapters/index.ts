@@ -46,7 +46,6 @@ import {
 } from '../helpers/backgroundMusic.js'
 import { partHasOutroOverlay } from '../helpers/clips.js'
 import { parseConfig } from '../helpers/config.js'
-import { CountupRevealClaim, getCountupRevealClaimForGeneration } from '../helpers/countupReveal.js'
 import { createVmixDbLoopOpacityZeroObject, DOUBLEBOX_LOOP_FILE } from '../helpers/doubleboxLoop.js'
 import {
 	createLastHeadlineHoldPiece,
@@ -130,7 +129,6 @@ export function resolveLookSlotForPart(
 export function generateParts(
 	context: ISegmentUserContext,
 	intermediateSegment: SegmentProps,
-	countupRevealClaim: CountupRevealClaim = getCountupRevealClaimForGeneration(context.rundownId),
 	lookSlots: LookSlotSequence = getLookSlotSequenceForGeneration(context.rundownId)
 ): BlueprintResultSegment {
 	context.logDebug('Generating parts for intermediateSegment: ' + JSON.stringify(intermediateSegment, null, 2))
@@ -150,11 +148,6 @@ export function generateParts(
 		intermediateSegment.payload.rank,
 		segmentDeclaredBed
 	)
-	countupRevealClaim.beginSegment(
-		context.rundownId,
-		intermediateSegment.payload.externalId ?? intermediateSegment.payload.name ?? ''
-	)
-
 	// Create Segment UserEditOperations:
 	const userEditOperationsOnSegment: UserEditingDefinitionAction[] = [
 		{
@@ -239,7 +232,6 @@ export function generateParts(
 				newPart = generateCameraPart(
 					partContext,
 					rawPart as unknown as PartProps<CameraProps>,
-					countupRevealClaim,
 					lookSlot,
 					previousLookSlot,
 					previousPartHadWeather,

@@ -21,6 +21,7 @@ import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { getClipPlayerInput, parseClipVolume } from './clips.js'
+import { createCountupRevealPiece } from './countupReveal.js'
 import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
 import { createVisionMixerObjects } from './visionMixer.js'
 
@@ -56,6 +57,20 @@ function resolveCasparTemplateName(clipName: string): string {
 function isPocasieGraphic(object: GraphicObjectBase): boolean {
 	const clip = normalizeGraphicClipName(object.clipName)
 	return clip === 'gfx/pocasie' || clip === 'gfx/weather'
+}
+
+/**
+ * Editorial Počítadlo object (RE `logo-bug` piece / legacy template attr). Never
+ * parsed as a plain graphic — part generation turns it into the countup reveal
+ * piece (`gfx/logo-counter` with milestones/ticks), so the counter only airs
+ * when the piece is editorially present.
+ */
+export function isLogoBugObject(object: SomeObject): boolean {
+	return (
+		object.objectType === ObjectType.Graphic &&
+		typeof object.clipName === 'string' &&
+		/logo-bug/i.test(normalizeGraphicClipName(object.clipName))
+	)
 }
 
 /**
@@ -950,11 +965,25 @@ export function parseGraphicsFromObjects(
 	// a leftover doublebox-ilu object must not draw the shell's left window on PGM.
 	const hasIluZaver = partHasIluZaverObject(objects)
 
+	// Editorial Počítadlo: not a plain graphic — it becomes the countup reveal
+	// piece here (inside the adapter pipeline, so the wipe-end retime in
+	// finalizeHypercomposedPart sees it), and only when the piece is in the rundown.
+	const logoBug = graphicsObjects.find((o) => isLogoBugObject(o) && !o.isAdlib)
+	const countupPieces =
+		logoBug && context
+			? [createCountupRevealPiece(context, config, logoBug.id, { startMs: logoBug.objectTime ?? 0 })]
+			: []
+
 	return {
-		pieces: graphicsObjects
-			.filter((o) => !o.isAdlib && !(hasIluZaver && isDoubleboxIlu(o)))
-			.map((o) => parseGraphic(config, o, context)),
-		adLibPieces: graphicsObjects.filter((o) => !!o.isAdlib).map((o, i) => parseAdlibGraphic(config, o, i, context)),
+		pieces: [
+			...countupPieces,
+			...graphicsObjects
+				.filter((o) => !o.isAdlib && !isLogoBugObject(o) && !(hasIluZaver && isDoubleboxIlu(o)))
+				.map((o) => parseGraphic(config, o, context)),
+		],
+		adLibPieces: graphicsObjects
+			.filter((o) => !!o.isAdlib && !isLogoBugObject(o))
+			.map((o, i) => parseAdlibGraphic(config, o, i, context)),
 	}
 }
 function getGraphicLifespan(sourceLayer: SourceLayer, object: GraphicObjectBase): PieceLifespan {

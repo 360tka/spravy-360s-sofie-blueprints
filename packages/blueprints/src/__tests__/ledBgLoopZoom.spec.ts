@@ -28,7 +28,7 @@ function generateSmokeSegment(segmentId: string, stripLedPieces = false) {
 	}
 	const ingest = smokeExportToIngestSegment(exportData, segmentId)
 	const intermediate = convertIngestData(mockIngestContext, ingest)
-	return generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+	return generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 }
 
 describe('editorial LED Background pieces', () => {
@@ -137,7 +137,7 @@ describe('LED pod headline', () => {
 		for (const segmentId of ['seg-headlines', 'seg-sjv']) {
 			const ingest = smokeExportToIngestSegment(exportData, segmentId)
 			const intermediate = convertIngestData(mockIngestContext, ingest)
-			const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+			const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 			expect(
 				generated.parts.some((part) =>
 					part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.LedPodHeadline as string))

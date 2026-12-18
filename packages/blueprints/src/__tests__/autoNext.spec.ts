@@ -13,7 +13,6 @@ import {
 	VOProps,
 	VTProps,
 } from '../base/showstyle/definitions/index.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateDVEPart } from '../base/showstyle/part-adapters/dve.js'
 import { generateGfxPart } from '../base/showstyle/part-adapters/gfx.js'
@@ -245,11 +244,11 @@ describe('RE autoNext is the source of truth', () => {
 			},
 			objects: [],
 		}
-		expect(generateCameraPart(ctx(), cam, createCountupRevealClaim()).part.autoNext).toBe(false)
+		expect(generateCameraPart(ctx(), cam).part.autoNext).toBe(false)
 		cam.payload.autoNext = true
-		expect(generateCameraPart(ctx(), cam, createCountupRevealClaim()).part.autoNext).toBe(true)
+		expect(generateCameraPart(ctx(), cam).part.autoNext).toBe(true)
 		cam.payload.duration = 0
-		expect(generateCameraPart(ctx(), cam, createCountupRevealClaim()).part.autoNext).toBe(false)
+		expect(generateCameraPart(ctx(), cam).part.autoNext).toBe(false)
 
 		const rem: PartProps<RemoteProps> = {
 			type: PartType.Remote,

@@ -257,7 +257,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		const parsed = segment.parts.find((part) => part.payload.name === 'Gabriela Kajtárová')
 		if (!parsed) throw new Error('mod part did not parse')
 		const partContext = new PartContext(mockSegmentContext(), parsed.payload.externalId)
-		const result = generateCameraPart(partContext, parsed as PartProps<CameraProps>, undefined as never)
+		const result = generateCameraPart(partContext, parsed as PartProps<CameraProps>, undefined)
 
 		const wipePieces = result.pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
 		expect(wipePieces).toHaveLength(1)

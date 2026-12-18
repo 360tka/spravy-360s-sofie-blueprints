@@ -4,7 +4,6 @@ import { TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { CameraProps, GfxProps, PartProps, PartType, SegmentType } from '../base/showstyle/definitions/index.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateGfxPart } from '../base/showstyle/part-adapters/gfx.js'
@@ -71,10 +70,10 @@ describe('spravy-v3-smoke-rundown.json (muster)', () => {
 		expect(modPart?.payload.name).toBe('Gabriela Kajtárová')
 	})
 
-	it('skips logo-bug ingest (blueprint-owned gfx/logo-counter covers logo + countup)', () => {
+	it('keeps the editorial logo-bug piece in ingest as a gfx/logo-bug object', () => {
 		const tema1 = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-1'))
 		const firstDb = tema1.parts.find((part) => part.payload.externalId === 'part-tema-1-1-ilu-fico-tarabu')
-		expect(firstDb?.objects.some((obj) => obj.clipName === 'gfx/logo-bug')).toBe(false)
+		expect(firstDb?.objects.some((obj) => obj.clipName === 'gfx/logo-bug')).toBe(true)
 	})
 
 	it('does not mark editor graphics without start as adlibs', () => {
@@ -149,7 +148,7 @@ describe('spravy-v3-smoke-rundown.json (muster)', () => {
 		if (!headline) return
 
 		const partContext = new PartContext(mockSegmentContext(), headline.payload.externalId)
-		const result = generateCameraPart(partContext, headline as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, headline as PartProps<CameraProps>)
 		const scriptPiece = result.pieces.find((piece) => piece.sourceLayerId === String(SourceLayer.Script))
 		expect(scriptPiece, 'HEADLINE1 must produce a Script piece for the Sofie script track').toBeDefined()
 		expect(scriptPiece?.content).toMatchObject({
@@ -166,7 +165,7 @@ describe('spravy-v3-smoke-rundown.json (muster)', () => {
 		if (!headline) return
 
 		const partContext = new PartContext(segmentContext, headline.payload.externalId)
-		const result = generateCameraPart(partContext, headline as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, headline as PartProps<CameraProps>)
 
 		expect(result.part.expectedDuration).toBe(7000)
 		expect(result.part.autoNext).toBeFalsy()

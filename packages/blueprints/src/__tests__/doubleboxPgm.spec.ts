@@ -4,7 +4,6 @@ import { IBlueprintPieceType, ICommonContext, PieceLifespan, TSR } from '@sofie-
 
 import { CameraProps, PartProps, PartType } from '../base/showstyle/definitions/index.js'
 import { resolveWipeAirCutMs, WIPE_CUT_POINT_MS } from '../base/showstyle/helpers/clips.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import { createLookSlotSequence, isDoubleBoxLook } from '../base/showstyle/helpers/pgmLook.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
@@ -189,6 +188,14 @@ describe('DoubleBox PGM ILU above CAM', () => {
 				clipName: '',
 				attributes: { fileName: 'wipes/wipe', transition: 'Double Box' },
 			},
+			{
+				id: 'piece-part-tema-1-1-ilu-fico-tarabu-logo',
+				objectType: 'logo-bug',
+				objectTime: 0,
+				duration: 0,
+				clipName: '',
+				attributes: {},
+			},
 		]
 
 		const segment = convertIngestData(mockIngestContext, ingest)
@@ -210,7 +217,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		if (!dbPart) return
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>)
 
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 
@@ -275,7 +282,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		expect(lookAClears).toHaveLength(0)
 
 		const countupReveal = result.pieces.find(
-			(piece) => piece.externalId === 'part-tema-1-1-ilu-fico-tarabu_countup_reveal'
+			(piece) => piece.externalId === 'piece-part-tema-1-1-ilu-fico-tarabu-logo_countup_reveal'
 		)
 		expect(countupReveal?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		// Wiped first DoubleBox: hidden CG ADD from Take, reveal UPDATE when the wipe ends.
@@ -405,7 +412,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		ingest.parts = [makeDb('part-db-a', 'clips/ILU outgoing.mp4'), makeDb('part-db-b', 'clips/ILU incoming.mp4')]
 
 		const segment = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), segment, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
 		const outgoing = generated.parts.find((part) => part.part.externalId === 'part-db-a')
 		const incoming = generated.parts.find((part) => part.part.externalId === 'part-db-b')
 		expect(outgoing).toBeDefined()
@@ -576,7 +583,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		const floatedIntermediate = segment.parts.find((part) => part.payload.externalId === 'part-floated-full')
 		expect(floatedIntermediate?.payload.float || floatedIntermediate?.payload.skip).toBeTruthy()
 
-		const generated = generateParts(mockSegmentContext(), segment, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
 		const floated = generated.parts.find((part) => part.part.externalId === 'part-floated-full')
 		const incoming = generated.parts.find((part) => part.part.externalId === 'part-db-b')
 		expect(floated?.part.floated).toBe(true)
@@ -658,7 +665,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		iluObj.clipName = 'gfx/DoubleBox-ILU'
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>)
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 
 		const pgmCam = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCamera)
@@ -756,7 +763,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		expect(dbPart.objects.some((obj) => obj.clipName === 'gfx/doublebox-ilu')).toBe(true)
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>)
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 		const ilu = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmIluPlayer)
 		expect(ilu?.content).toMatchObject({
@@ -776,7 +783,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		expect(isDoubleBoxLook(zaver.rawType, zaver.objects)).toBe(false)
 
 		const partContext = new PartContext(mockSegmentContext(), zaver.payload.externalId)
-		const result = generateCameraPart(partContext, zaver as PartProps<CameraProps>, createCountupRevealClaim(), 'B')
+		const result = generateCameraPart(partContext, zaver as PartProps<CameraProps>, 'B')
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 
 		const ledIlu = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGIluPlayer)

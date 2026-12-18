@@ -100,7 +100,7 @@ function generateSmokeRundown(config: StudioConfig = vmixStudioConfig): Array<{
 	const parts: Array<{ externalId: string; pieces: IBlueprintPiece[] }> = []
 	for (const segId of [...new Set(exportData.parts.map((p) => p.segmentId))]) {
 		const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId))
-		for (const generated of generateParts(ctx, intermediate, undefined, seq).parts) {
+		for (const generated of generateParts(ctx, intermediate, seq).parts) {
 			parts.push({ externalId: generated.part.externalId, pieces: generated.pieces })
 		}
 	}
@@ -134,7 +134,7 @@ function generateAllSmokeParts(config: StudioConfig): Array<{ part: IBlueprintPa
 	const generatedParts: Array<{ part: IBlueprintPart; pieces: IBlueprintPiece[] }> = []
 	for (const segId of [...new Set(exportData.parts.map((p) => p.segmentId))]) {
 		const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId))
-		generatedParts.push(...generateParts(ctx, intermediate, undefined, seq).parts)
+		generatedParts.push(...generateParts(ctx, intermediate, seq).parts)
 	}
 	return generatedParts
 }
@@ -1037,7 +1037,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 		const inputLayer = input === LOOK_A_INPUT ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB
 		const sequence = createLookSlotSequence()
 		if (preseedSequence) sequence.claimIdle()
-		return generateParts(vmixContext(config), intermediate, undefined, sequence)
+		return generateParts(vmixContext(config), intermediate, sequence)
 			.parts.map((generated) => ({ externalId: generated.part.externalId, pieces: generated.pieces }))
 			.find(
 				({ pieces }) =>
@@ -2061,7 +2061,7 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 			const ingest = smokeExportToIngestSegment(exportData, segId)
 			ingest.rank = rank
 			const intermediate = convertIngestData(mockIngestContext, ingest)
-			return generateParts(ctx, intermediate, undefined, seq).parts
+			return generateParts(ctx, intermediate, seq).parts
 		}
 		// Šport generated before the lower-ranked headline/story: first-seen
 		// ordering would wrongly resolve C for the story — rank order must give it A.
@@ -2085,7 +2085,6 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		const parts = generateParts(
 			ctx,
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-1')),
-			undefined,
 			seq
 		).parts
 		const bedLayers = new Set<string>([
@@ -2111,10 +2110,10 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		const emptySport = smokeExportToIngestSegment(exportData, 'seg-sport')
 		emptySport.rank = 8
 		emptySport.parts = []
-		generateParts(ctx, convertIngestData(mockIngestContext, emptySport), undefined, seq)
+		generateParts(ctx, convertIngestData(mockIngestContext, emptySport), seq)
 		const weather = smokeExportToIngestSegment(exportData, 'seg-weather')
 		weather.rank = 9
-		generateParts(ctx, convertIngestData(mockIngestContext, weather), undefined, seq)
+		generateParts(ctx, convertIngestData(mockIngestContext, weather), seq)
 		expect(getVmixActiveBedForGeneration('spravy-v3-smoke')).toBeUndefined()
 	})
 

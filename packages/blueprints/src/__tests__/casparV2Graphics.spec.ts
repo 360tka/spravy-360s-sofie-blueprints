@@ -4,7 +4,6 @@ import { PieceLifespan, TimelineObjClassesCore, TSR } from '@sofie-automation/bl
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { resolveWipeAirCutMs, WIPE_CUT_POINT_MS, WIPE_FRAME_MS } from '../base/showstyle/helpers/clips.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import { LOOK_B_LAYERS, SAME_SLOT_WIPE_AIR_CUT_LEAD_MS } from '../base/showstyle/helpers/pgmLook.js'
 import { generateGfxPart } from '../base/showstyle/part-adapters/gfx.js'
@@ -345,26 +344,39 @@ describe('casparV2Graphics', () => {
 		expect(caspar?.name).toBe('gfx/l3d-syn')
 	})
 
-	it('routes gfx/logo-bug to logo layer with OutOnRundownEnd lifespan', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
-			{
-				id: 'logo1',
-				objectType: ObjectType.Graphic,
-				clipName: 'gfx/logo-bug',
-				objectTime: 0,
-				duration: 0,
-				isAdlib: false,
-				attributes: {},
-			},
-		])
+	it('turns gfx/logo-bug into the countup reveal piece, never the plain template', () => {
+		const context = new PartContext(mockSegmentContext(), 'part-db-1')
+		const result = parseGraphicsFromObjects(
+			hybridCasparConfig,
+			[
+				{
+					id: 'logo1',
+					objectType: ObjectType.Graphic,
+					clipName: 'gfx/logo-bug',
+					objectTime: 0,
+					duration: 0,
+					isAdlib: false,
+					attributes: {},
+				},
+			],
+			context
+		)
 
 		const piece = result.pieces[0]
+		expect(piece?.externalId).toBe('logo1_countup_reveal')
 		expect(piece?.sourceLayerId).toBe(SourceLayer.Logo)
 		expect(piece?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 
 		const caspar = piece?.content.timelineObjects?.[0]
 		expect(caspar?.layer).toBe(CasparCGLayers.CasparCGGraphicsLogo)
-		expect((caspar?.content as TSR.TimelineContentCCGTemplate).name).toBe('gfx/logo-bug')
+		expect((caspar?.content as TSR.TimelineContentCCGTemplate).name).toBe('gfx/logo-counter')
+		expect(
+			result.pieces.some((p) =>
+				(p.content.timelineObjects ?? []).some(
+					(obj) => (obj.content as TSR.TimelineContentCCGTemplate).name === 'gfx/logo-bug'
+				)
+			)
+		).toBe(false)
 	})
 
 	it('keeps gfx/ilu-zaver on LED through Outro (OutOnRundownEnd)', () => {
@@ -780,9 +792,7 @@ describe('casparV2Graphics', () => {
 				.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
 		).toBe(false)
 
-		const claim = createCountupRevealClaim()
-		claim.claim('spravy-v3-smoke')
-		const generated = generateParts(mockSegmentContext(), segment, claim)
+		const generated = generateParts(mockSegmentContext(), segment)
 		const generatedOutro = generated.parts.find((part) => part.part.externalId === outroPart.payload.externalId)
 		expect(generatedOutro?.pieces.some((piece) => piece.name === 'BG music mute (Outro)')).toBe(true)
 		const bgMute = generatedOutro?.pieces.find((piece) => piece.name === 'BG music mute (Outro)')

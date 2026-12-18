@@ -13,7 +13,6 @@ import { resolveSegmentType } from '../../../common/definitions/rundownEditorTyp
 import { literal } from '../../../common/util.js'
 import { PartType } from '../definitions/index.js'
 import { beginVmixBedGeneration, declaredVmixBedForIngestSegment } from '../helpers/backgroundMusic.js'
-import { beginCountupRevealGeneration } from '../helpers/countupReveal.js'
 import { RundownMetadata } from '../helpers/metadata.js'
 import { beginLookSlotGeneration } from '../helpers/pgmLook.js'
 import { normalizeEditorIngestPart, parseEditorPart } from '../sofie-editor-parsers/index.js'
@@ -55,7 +54,6 @@ export function getRundown(
 			declaresBed: declaredVmixBedForIngestSegment({ parts: declarableParts }),
 		}
 	})
-	beginCountupRevealGeneration(ingestRundown.externalId)
 	beginLookSlotGeneration(ingestRundown.externalId)
 	beginVmixBedGeneration(ingestRundown.externalId, bedSegments)
 	const rundownMetadata: RundownMetadata = {

@@ -15,7 +15,6 @@ import {
 } from '../base/showstyle/definitions/index.js'
 import { beginVmixBedGeneration } from '../base/showstyle/helpers/backgroundMusic.js'
 import { resolveWipeAirCutMs, resolveWipeDurationMs, WIPE_CUT_POINT_MS } from '../base/showstyle/helpers/clips.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { LAST_HEADLINE_HOLD_INTO_INTRO_MS } from '../base/showstyle/helpers/graphics.js'
 import {
 	armIdleLookPreviewForNext,
@@ -465,7 +464,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-headlines')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 
 		expect(generated.parts.map((part) => part.part.externalId)).toEqual([
 			'part-headlines-1-headline1',
@@ -574,13 +573,11 @@ describe('pgmLook look-kind channels + route', () => {
 		const headlines = generateParts(
 			context,
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-headlines')),
-			undefined,
 			lookSlots
 		)
 		const intro = generateParts(
 			context,
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-intro')),
-			undefined,
 			lookSlots
 		)
 
@@ -700,7 +697,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-sjv')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 
 		for (const part of generated.parts) {
 			if (part.part.invalid || part.part.floated) continue
@@ -719,13 +716,11 @@ describe('pgmLook look-kind channels + route', () => {
 		const segA = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-3')),
-			undefined,
 			lookSlots
 		)
 		const segB = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-4')),
-			undefined,
 			lookSlots
 		)
 		const current = segA.parts[segA.parts.length - 1]
@@ -916,7 +911,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const doubleBox = generated.parts.find((part) =>
 			part.pieces.some((piece) =>
 				(piece.content.timelineObjects ?? []).some((obj) => obj.layer === LOOK_A_LAYERS.doubleBoxLoop)
@@ -1007,13 +1002,7 @@ describe('pgmLook look-kind channels + route', () => {
 		if (!dbPart) return
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(
-			partContext,
-			dbPart as PartProps<CameraProps>,
-			createCountupRevealClaim(),
-			'A',
-			'B'
-		)
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, 'A', 'B')
 		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(LOOK_HARD_CUT_KEEPALIVE_MS)
 		const camPiece = result.pieces.find((piece) => piece.sourceLayerId === (SourceLayer.Camera as string))
 		// No look preroll on hard cuts — Sofie toPartDelay would hold Camera/ILU past
@@ -1143,7 +1132,7 @@ describe('pgmLook look-kind channels + route', () => {
 		}
 
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const dbPart = generated.parts.find((part) => part.part.externalId === 'part-tema-1-1-ilu-fico-tarabu')
 		const synPart = generated.parts.find((part) => part.part.externalId === 'part-tema-1-2-syn-cluster-taraba')
 		expect(dbPart).toBeDefined()
@@ -1234,13 +1223,11 @@ describe('pgmLook look-kind channels + route', () => {
 		const tema3 = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-3')),
-			undefined,
 			lookSlots
 		)
 		const tema4 = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-4')),
-			undefined,
 			lookSlots
 		)
 
@@ -1300,12 +1287,7 @@ describe('pgmLook look-kind channels + route', () => {
 			parts: [cameraPart('part-cam-1'), remotePart, cameraPart('part-cam-2')],
 		}
 
-		const generated = generateParts(
-			mockSegmentContext(),
-			segment,
-			createCountupRevealClaim(),
-			createLookSlotSequence()
-		)
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
 		// Baseline peek B → cam-1 idle A (ch3); Remote peeks A; cam-2 claims idle B (ch4).
 		expect(pgmRouteChannel(generated.parts[0].pieces)).toBe(3)
 		expect(pgmRouteChannel(generated.parts[1].pieces)).toBe(3)
@@ -1333,12 +1315,7 @@ describe('pgmLook look-kind channels + route', () => {
 			],
 		}
 
-		const generated = generateParts(
-			mockSegmentContext(),
-			segment,
-			createCountupRevealClaim(),
-			createLookSlotSequence()
-		)
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
 		expect(generated.parts[0].pieces.some((piece) => piece.externalId.endsWith('_led_bg_zoom'))).toBe(false)
 	})
 
@@ -1360,7 +1337,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		// Pinned smoke SYN parts are part-tema-1-*-syn-*.
 		const synWithL3d = generated.parts.find(
 			(part) =>
@@ -1392,7 +1369,6 @@ describe('pgmLook look-kind channels + route', () => {
 			const generated = generateParts(
 				mockSegmentContext(),
 				convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segmentId)),
-				undefined,
 				lookSlots
 			)
 			// SYN VOs only — parts without a VO clip have no VO piece to check.
@@ -1436,12 +1412,7 @@ describe('pgmLook look-kind channels + route', () => {
 			'spravy-v3-smoke',
 			exportData.segments.map((segment) => ({ externalId: segment.id, rank: 0, name: segment.name }))
 		)
-		const generated = generateParts(
-			mockSegmentContext(),
-			intermediate,
-			createCountupRevealClaim(),
-			createLookSlotSequence()
-		)
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const zaver = generated.parts.find((part) =>
 			part.pieces.some((piece) =>
 				(piece.content.timelineObjects ?? []).some(
@@ -1782,7 +1753,7 @@ describe('pgmLook look-kind channels + route', () => {
 			// Previous look was DoubleBox (ch3 on PGM) — claim the slot before generating ZAVER.
 			const lookSlots = createLookSlotSequence()
 			lookSlots.claim(previousSlot)
-			const generated = generateParts(mockSegmentContext(), intermediate, createCountupRevealClaim(), lookSlots)
+			const generated = generateParts(mockSegmentContext(), intermediate, lookSlots)
 			const zaver = generated.parts.find((part) =>
 				part.pieces.some((piece) =>
 					(piece.content.timelineObjects ?? []).some(
@@ -1948,7 +1919,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-sport')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const sportVo = generated.parts.find((part) =>
 			part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.VO as string))
 		)
@@ -1973,7 +1944,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-sport')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const sportFirst = generated.parts.find((part) =>
 			part.pieces.some((piece) => piece.name === 'BG music C' || piece.name === 'BG music C (Šport)')
 		)
@@ -2036,13 +2007,10 @@ describe('pgmLook look-kind channels + route', () => {
 	it('smoke CSV contract: look ping-pong, tema wipe overlay, SJV themed EffectsPlayer', () => {
 		const exportData = loadSmokeRundownExport()
 		const lookSlots = createLookSlotSequence()
-		const countup = createCountupRevealClaim()
-
 		const gen = (segmentId: string) =>
 			generateParts(
 				mockSegmentContext(),
 				convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segmentId)),
-				countup,
 				lookSlots
 			)
 

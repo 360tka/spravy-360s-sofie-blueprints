@@ -795,7 +795,8 @@ describe('countup hold on out-of-order navigation', () => {
 
 	it('a manual jump to a different Part while on air latches and arms the hold piece', async () => {
 		const state = makePersistentState({ expectedNextPartId: 'n1' })
-		const jump = makeContext(hybridCasparConfig, true, 'cur', 'n5')
+		// The editorial reveal piece rides along as a continued infinite — the hold pauses it.
+		const jump = makeContext(hybridCasparConfig, true, 'cur', 'n5', ['part-db-1_countup_reveal'])
 		await baseManifest.onSetAsNext?.(jump.context, state)
 		expect(state.getKey('countupPaused')).toBe(true)
 		expect(jump.inserted).toHaveLength(1)
@@ -815,6 +816,13 @@ describe('countup hold on out-of-order navigation', () => {
 		const armedAgain = makeContext(hybridCasparConfig, false, 'n5', 'n6', ['n6_countuphold'])
 		await baseManifest.onSetAsNext?.(armedAgain.context, state)
 		expect(armedAgain.inserted).toHaveLength(0)
+	})
+
+	it('arms no hold piece when the editorial countup is not in the rundown', async () => {
+		const state = makePersistentState({ expectedNextPartId: 'n1' })
+		const jump = makeContext(hybridCasparConfig, true, 'cur', 'n5')
+		await baseManifest.onSetAsNext?.(jump.context, state)
+		expect(jump.inserted).toHaveLength(0)
 	})
 
 	it('manual selection before the first Take never latches (no current part)', async () => {

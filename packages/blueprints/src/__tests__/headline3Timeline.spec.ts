@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { PartType } from '../base/showstyle/definitions/index.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { createLookSlotSequence } from '../base/showstyle/helpers/pgmLook.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
@@ -37,7 +36,7 @@ describe('HEADLINES 1–3 timeline parity', () => {
 			])
 
 			const partContext = new PartContext(segmentContext, part.payload.externalId)
-			const result = generateCameraPart(partContext, part as never, createCountupRevealClaim())
+			const result = generateCameraPart(partContext, part as never)
 
 			const iluPiece = result.pieces.find((p) => p.sourceLayerId === String(SourceLayer.IluMedia))
 			const l3dPiece = result.pieces.find((p) => p.sourceLayerId === String(SourceLayer.PgmLowerThird))
@@ -96,7 +95,6 @@ describe('HEADLINES 1–3 timeline parity', () => {
 			generateParts(
 				segmentContext,
 				convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId)),
-				undefined,
 				createLookSlotSequence()
 			).parts.flatMap((generated) =>
 				generated.pieces

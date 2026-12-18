@@ -336,6 +336,9 @@ async function ensureCountupHoldPiece(
 	if (!partInstance) return
 	const nextPieces = await context.getPieceInstances('next')
 	if (nextPieces.some((instance) => instance.piece.externalId?.endsWith(COUNTUP_HOLD_EXTERNAL_ID_SUFFIX))) return
+	// The countup is editorial now — without its reveal piece in play there is
+	// nothing to pause, so the hold must not CG ADD the template on its own.
+	if (!nextPieces.some((instance) => instance.piece.externalId?.endsWith(COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX))) return
 	await context.insertPiece('next', createCountupHoldPiece(context, partInstance.part.externalId, studioConfig))
 }
 
