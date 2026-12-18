@@ -3,18 +3,18 @@ import { describe, expect, it } from 'vitest'
 import { ICommonContext, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
-import { resolveWipeAirCutMs } from '../base/showstyle/helpers/clips.js'
 import {
 	createLedPodHeadlinePiece,
 	LED_POD_HEADLINE_FADE_OUT_MS,
 	LED_POD_HEADLINE_FILE,
 } from '../base/showstyle/helpers/ledPodHeadline.js'
-import { createLookSlotSequence } from '../base/showstyle/helpers/pgmLook.js'
+import { createLookSlotSequence, LOOK_HARD_CUT_KEEPALIVE_MS } from '../base/showstyle/helpers/pgmLook.js'
+import { vmixProgramCutMs } from '../base/showstyle/helpers/visionMixer.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -41,7 +41,8 @@ describe('editorial LED Background pieces', () => {
 		expect(led?.sourceLayerId).toBe(SourceLayer.LedBgLoopZoom)
 		expect(led?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		expect(led?.enable).toMatchObject({
-			start: resolveWipeAirCutMs({ cutPoint: 420 }, 2500, 'wipes/wipe'),
+			// vMix program cut: stinger cover cut + preview lead (Take-relative route flip).
+			start: vmixProgramCutMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS),
 		})
 		expect((led?.enable as { duration?: number } | undefined)?.duration).toBeUndefined()
 		expect(led?.postrollDuration ?? 0).toBe(0)
@@ -96,7 +97,7 @@ describe('LED pod headline', () => {
 		const context = {
 			getHashId: (s: string) => s,
 		} as unknown as ICommonContext
-		const piece = createLedPodHeadlinePiece(context, hybridCasparConfig, 'part-hl-1-podhead')
+		const piece = createLedPodHeadlinePiece(context, baseStudioConfig, 'part-hl-1-podhead')
 		expect(piece.lifespan).toBe(PieceLifespan.OutOnSegmentEnd)
 		expect(piece.enable).toEqual({ start: 0 })
 		expect(piece.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGLedPodHeadline)

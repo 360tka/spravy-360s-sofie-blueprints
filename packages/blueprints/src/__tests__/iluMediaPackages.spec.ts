@@ -30,17 +30,17 @@ import {
 	smokeExportToIngestSegment,
 } from './helpers/smokeRundownIngest.js'
 
-const hybridCasparConfig: StudioConfig = {
+const baseStudioConfig: StudioConfig = {
 	previewRenderer: '',
 	casparcgLatency: 50,
 	casparcgMediaFolder: 'c:/casparcg/sofie-demo-media',
 	ingestMediaFolder: 'c:/casparcg/sofie-demo-media',
 	httpProxyBaseUrl: 'http://localhost:8080/package',
 	visionMixer: {
-		type: VisionMixerDevice.Atem,
+		type: VisionMixerDevice.VMix,
 		host: '127.0.0.1',
-		port: 9910,
-		deviceId: 'atem0',
+		port: 8099,
+		deviceId: 'vmix0',
 	},
 	audioMixer: {
 		host: 'localhost',
@@ -52,12 +52,10 @@ const hybridCasparConfig: StudioConfig = {
 		port: 5250,
 	},
 	sisyfosSources: {},
-	vmixSources: {},
-	vmixProgram: { cameraInput: 1, lookAInput: 2, lookBInput: 3, cleanGfxInput: 4, bedAInput: 5, bedCInput: 6 },
-	atemOutputs: {},
-	atemSources: {
+	vmixSources: {
 		camera1: { input: 1, type: SourceType.Camera },
 	},
+	vmixProgram: { cameraInput: 1, lookAInput: 2, lookBInput: 3, cleanGfxInput: 4, bedAInput: 5, bedCInput: 6 },
 }
 
 describe('demo media paths', () => {
@@ -124,34 +122,54 @@ describe('layered video media paths', () => {
 		expect(normalizeLayeredVideoFileName('wipe', 'wipes\\wipe.mov')).toBe('wipes/wipe')
 	})
 
-	it.each(['effects', 'wipe'] as const)(
-		'uses the extensionful daily path for %s packages and extensionless path for Caspar PLAY',
-		(playLayer) => {
-			const dailyPath = '26_PROJEKTY/016_Spravy_360s/1203/INTRO.mov'
-			const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
-				{
-					id: 'intro1',
-					objectType: ObjectType.Video,
-					clipName: '',
-					objectTime: 0,
-					duration: 5000,
-					isAdlib: false,
-					attributes: {
-						fileName: dailyPath.replace(/\//g, '\\'),
-						playLayer,
-					},
+	it('uses the extensionful daily path for effects packages and extensionless path for Caspar PLAY', () => {
+		const dailyPath = '26_PROJEKTY/016_Spravy_360s/1203/INTRO.mov'
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
+			{
+				id: 'intro1',
+				objectType: ObjectType.Video,
+				clipName: '',
+				objectTime: 0,
+				duration: 5000,
+				isAdlib: false,
+				attributes: {
+					fileName: dailyPath.replace(/\//g, '\\'),
+					playLayer: 'effects',
 				},
-			])
+			},
+		])
 
-			const piece = pieces[0]
-			expect((piece?.content as { fileName?: string }).fileName).toBe(dailyPath)
-			const packageContent = piece?.expectedPackages?.[0]?.content
-			expect(packageContent && 'filePath' in packageContent ? packageContent.filePath : undefined).toBe(dailyPath)
-			expect(piece?.content.timelineObjects?.[0]?.content).toMatchObject({
-				file: '26_PROJEKTY/016_Spravy_360s/1203/INTRO',
-			})
-		}
-	)
+		const piece = pieces[0]
+		expect((piece?.content as { fileName?: string }).fileName).toBe(dailyPath)
+		const packageContent = piece?.expectedPackages?.[0]?.content
+		expect(packageContent && 'filePath' in packageContent ? packageContent.filePath : undefined).toBe(dailyPath)
+		expect(piece?.content.timelineObjects?.[0]?.content).toMatchObject({
+			file: '26_PROJEKTY/016_Spravy_360s/1203/INTRO',
+		})
+	})
+
+	it('wipe pieces keep the extensionful daily path but emit no Caspar packages or media (vMix plays the stinger)', () => {
+		const dailyPath = '26_PROJEKTY/016_Spravy_360s/1203/INTRO.mov'
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
+			{
+				id: 'wipe1',
+				objectType: ObjectType.Video,
+				clipName: '',
+				objectTime: 0,
+				duration: 2500,
+				isAdlib: false,
+				attributes: {
+					fileName: dailyPath.replace(/\//g, '\\'),
+					playLayer: 'wipe',
+				},
+			},
+		])
+
+		const piece = pieces[0]
+		expect((piece?.content as { fileName?: string }).fileName).toBe(dailyPath)
+		expect(piece?.expectedPackages).toEqual([])
+		expect(piece?.content.timelineObjects).toEqual([])
+	})
 })
 
 describe('gfx/headline ILU expectedPackages', () => {
@@ -168,7 +186,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 		const iluFile = 'clips/foo.mp4'
 
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'headline1',
@@ -213,7 +231,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 
 	it('recognizes non-canonical headline clip names as ILU media', () => {
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'headline-normalized',
@@ -235,7 +253,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 
 	it('rejects whitespace-only iluFile values', () => {
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'headline-whitespace-ilu',
@@ -256,7 +274,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 
 	it('does not emit expectedPackages without iluFile', () => {
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'headline1',
@@ -277,7 +295,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 	})
 
 	it('does not emit expectedPackages when context is missing', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'headline1',
 				objectType: ObjectType.Graphic,
@@ -298,7 +316,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 		const iluFile = 'clips/foo.mp4'
 
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'headline1',
@@ -341,7 +359,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 	})
 
 	it('does not use editorial ILU duration as media length without a source probe', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'headline-no-probe',
 				objectType: ObjectType.Graphic,
@@ -363,7 +381,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 		const iluFile = 'clips/foo.mp4'
 
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'headline-slot',
@@ -393,7 +411,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 		const iluFile = 'clips/foo.mov'
 
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'headline1',
@@ -422,7 +440,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 	})
 
 	it('does not emit the retired Caspar HTML headline template without iluFile', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'headline-no-clip',
 				objectType: ObjectType.Graphic,
@@ -444,7 +462,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 
 describe('applyConfig package containers', () => {
 	it('uses sofie-demo-media paths by default', () => {
-		const defaults = getMediaPackagesConfig(hybridCasparConfig)
+		const defaults = getMediaPackagesConfig(baseStudioConfig)
 
 		expect(defaults.casparcgMediaFolder).toBe('c:/casparcg/sofie-demo-media')
 		expect(defaults.ingestMediaFolder).toBe('c:/casparcg/sofie-demo-media')
@@ -452,7 +470,7 @@ describe('applyConfig package containers', () => {
 
 	it('normalizes Windows backslashes to forward slashes', () => {
 		const config: StudioConfig = {
-			...hybridCasparConfig,
+			...baseStudioConfig,
 			casparcgMediaFolder: 'c:\\casparcg\\sofie-demo-media',
 			ingestMediaFolder: 'c:\\casparcg\\sofie-demo-media',
 		}
@@ -469,7 +487,7 @@ describe('applyConfig package containers', () => {
 			ingestMediaFolder: _i,
 			httpProxyBaseUrl: _h,
 			...withoutFlat
-		} = hybridCasparConfig
+		} = baseStudioConfig
 		const config = {
 			...withoutFlat,
 			mediaPackages: {
@@ -488,7 +506,7 @@ describe('applyConfig package containers', () => {
 
 	it('generates read-only ingest and caspar containers so Package Manager cannot delete NAS files', () => {
 		const config: StudioConfig = {
-			...hybridCasparConfig,
+			...baseStudioConfig,
 			casparcgMediaFolder: 'd:/playout/media',
 			ingestMediaFolder: 'd:/playout/ingest',
 			httpProxyBaseUrl: 'http://pm.example/package',

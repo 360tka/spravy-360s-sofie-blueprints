@@ -12,12 +12,12 @@ import { getHeadlineSfxVolume } from '../base/showstyle/helpers/headlineSfx.js'
 import { createLookSlotSequence } from '../base/showstyle/helpers/pgmLook.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
-import { SourceType, VisionMixerDevice } from '../base/studio/helpers/config.js'
+import { SourceType } from '../base/studio/helpers/config.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType } from '../common/definitions/objects.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -130,9 +130,9 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 
 	it('delayCountupRevealToWipeCut preloads hidden and reveals the HTML template at the cover cut', () => {
 		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
-		const reveal = createCountupRevealPiece(ctx, hybridCasparConfig, 'part-db-1')
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1')
 		expect(reveal.enable).toEqual({ start: 0 })
-		delayCountupRevealToWipeEnd([reveal], 380, hybridCasparConfig)
+		delayCountupRevealToWipeEnd([reveal], 380, baseStudioConfig)
 		expect(reveal.enable).toEqual({ start: 0 })
 		const tl = reveal.content.timelineObjects?.[0]
 		const content = tl?.content as TSR.TimelineContentCCGTemplate
@@ -147,24 +147,24 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 
 	it('honors a nonzero authored start as an exact editorial override, even on wiped Takes', () => {
 		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
-		const reveal = createCountupRevealPiece(ctx, hybridCasparConfig, 'part-db-1', { startMs: 2500 })
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1', { startMs: 2500 })
 		// The piece itself stays at the part start so the hidden CG ADD exists before any UPDATE.
 		expect(reveal.enable).toEqual({ start: 0 })
 		const tl = reveal.content.timelineObjects?.[0]
 		expect(tl?.keyframes?.[0]?.enable).toEqual({ start: 2500 })
 		expect(tl?.keyframes?.[1]?.enable).toEqual({ start: 102500 })
 
-		delayCountupRevealToWipeEnd([reveal], 380, hybridCasparConfig)
+		delayCountupRevealToWipeEnd([reveal], 380, baseStudioConfig)
 		expect(reveal.content.timelineObjects?.[0]?.keyframes?.[0]?.enable).toEqual({ start: 2500 })
 		expect(reveal.content.timelineObjects?.[0]?.keyframes?.[1]?.enable).toEqual({ start: 102500 })
 	})
 
 	it('retimes milestone keyframes and counting ticks around the first-Take show clock', () => {
 		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
-		const reveal = createCountupRevealPiece(ctx, hybridCasparConfig, 'part-db-1')
-		delayCountupRevealToWipeEnd([reveal], 2500, hybridCasparConfig)
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1')
+		delayCountupRevealToWipeEnd([reveal], 2500, baseStudioConfig)
 
-		const retimed = retimeCountupRevealPieceForShowClock(reveal, hybridCasparConfig, 38770)
+		const retimed = retimeCountupRevealPieceForShowClock(reveal, baseStudioConfig, 38770)
 		const tl = retimed.content.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGGraphicsLogo)
 		const starts = (tl?.keyframes ?? []).map((keyframe) => (keyframe.enable as { start: number }).start)
 		expect(starts).toEqual([2500, 61230, 161230, 261230])
@@ -181,10 +181,10 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 
 	it('omits milestones already missed before the logo reveal instead of showing them late', () => {
 		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
-		const reveal = createCountupRevealPiece(ctx, hybridCasparConfig, 'part-db-1')
-		delayCountupRevealToWipeEnd([reveal], 2500, hybridCasparConfig)
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1')
+		delayCountupRevealToWipeEnd([reveal], 2500, baseStudioConfig)
 
-		const retimed = retimeCountupRevealPieceForShowClock(reveal, hybridCasparConfig, 99000)
+		const retimed = retimeCountupRevealPieceForShowClock(reveal, baseStudioConfig, 99000)
 		const tl = retimed.content.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGGraphicsLogo)
 		const milestoneKeyframes = (tl?.keyframes ?? []).filter((keyframe) =>
 			Number.isFinite((keyframe.content as TSR.TimelineContentCCGTemplate).data?.seconds)
@@ -203,10 +203,10 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 
 	it('keeps the counter hidden at a 150 s reveal until the first future milestone', () => {
 		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
-		const reveal = createCountupRevealPiece(ctx, hybridCasparConfig, 'part-db-1')
-		delayCountupRevealToWipeEnd([reveal], 2500, hybridCasparConfig)
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1')
+		delayCountupRevealToWipeEnd([reveal], 2500, baseStudioConfig)
 
-		const retimed = retimeCountupRevealPieceForShowClock(reveal, hybridCasparConfig, 150000)
+		const retimed = retimeCountupRevealPieceForShowClock(reveal, baseStudioConfig, 150000)
 		const tl = retimed.content.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGGraphicsLogo)
 		const keyframes = tl?.keyframes ?? []
 		const revealData = keyframes[0]?.content as TSR.TimelineContentCCGTemplate
@@ -224,9 +224,9 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 
 	it('preserves an already-fired milestone while correcting future milestones on air', () => {
 		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
-		const reveal = createCountupRevealPiece(ctx, hybridCasparConfig, 'part-db-1')
-		const predicted = retimeCountupRevealPieceForShowClock(reveal, hybridCasparConfig, 99800)
-		const corrected = retimeCountupRevealPieceForShowClock(predicted, hybridCasparConfig, 99700, {
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1')
+		const predicted = retimeCountupRevealPieceForShowClock(reveal, baseStudioConfig, 99800)
+		const corrected = retimeCountupRevealPieceForShowClock(predicted, baseStudioConfig, 99700, {
 			preserveScheduledThroughMs: 350,
 			changeDeadbandMs: 40,
 		})
@@ -252,21 +252,21 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 
 	it('is idempotent and skips corrections inside the one-frame deadband', () => {
 		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
-		const reveal = createCountupRevealPiece(ctx, hybridCasparConfig, 'part-db-1')
-		const predicted = retimeCountupRevealPieceForShowClock(reveal, hybridCasparConfig, 38770)
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1')
+		const predicted = retimeCountupRevealPieceForShowClock(reveal, baseStudioConfig, 38770)
 
-		const withinDeadband = retimeCountupRevealPieceForShowClock(predicted, hybridCasparConfig, 38740, {
+		const withinDeadband = retimeCountupRevealPieceForShowClock(predicted, baseStudioConfig, 38740, {
 			preserveScheduledThroughMs: 100,
 			changeDeadbandMs: 40,
 		})
 		expect(withinDeadband).toBe(predicted)
 
-		const exact = retimeCountupRevealPieceForShowClock(predicted, hybridCasparConfig, 38670, {
+		const exact = retimeCountupRevealPieceForShowClock(predicted, baseStudioConfig, 38670, {
 			preserveScheduledThroughMs: 100,
 			changeDeadbandMs: 40,
 		})
 		expect(exact).not.toBe(predicted)
-		const exactAgain = retimeCountupRevealPieceForShowClock(exact, hybridCasparConfig, 38670, {
+		const exactAgain = retimeCountupRevealPieceForShowClock(exact, baseStudioConfig, 38670, {
 			preserveScheduledThroughMs: 100,
 			changeDeadbandMs: 40,
 		})
@@ -274,12 +274,7 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 	})
 
 	it('keeps headline SFX volume defaults independent of the visual-only countup', () => {
-		const vmixConfig = {
-			...hybridCasparConfig,
-			visionMixer: { type: VisionMixerDevice.VMix, host: '127.0.0.1', port: 8088, deviceId: 'vmix0' },
-		}
-		expect(getHeadlineSfxVolume(hybridCasparConfig)).toBe(1)
-		expect(getHeadlineSfxVolume(vmixConfig)).toBe(0.5)
-		expect(getHeadlineSfxVolume({ ...vmixConfig, audioLevels: { headlineSfxVolume: 0.8 } })).toBe(0.8)
+		expect(getHeadlineSfxVolume(baseStudioConfig)).toBe(0.5)
+		expect(getHeadlineSfxVolume({ ...baseStudioConfig, audioLevels: { headlineSfxVolume: 0.8 } })).toBe(0.8)
 	})
 })

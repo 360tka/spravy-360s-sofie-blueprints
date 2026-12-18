@@ -4,10 +4,10 @@ import { TSR } from '@sofie-automation/blueprints-integration'
 
 import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import { ObjectType } from '../common/definitions/objects.js'
-import { hybridCasparConfig } from './helpers/smokeRundownIngest.js'
+import { baseStudioConfig } from './helpers/smokeRundownIngest.js'
 
 function casparData(clipName: string, attributes: Record<string, string | undefined>) {
-	const piece = parseGraphicsFromObjects(hybridCasparConfig, [
+	const piece = parseGraphicsFromObjects(baseStudioConfig, [
 		{
 			id: 'gfx1',
 			objectType: ObjectType.Graphic,

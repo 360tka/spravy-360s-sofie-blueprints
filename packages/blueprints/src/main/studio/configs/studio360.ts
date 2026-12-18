@@ -1,4 +1,4 @@
-import { SourceType, StudioConfig, VisionMixerDevice } from '../../../base/studio/helpers/config.js'
+import { StudioConfig, VisionMixerDevice } from '../../../base/studio/helpers/config.js'
 
 export const Studio360Config: StudioConfig = {
 	previewRenderer: 'sofie',
@@ -10,10 +10,10 @@ export const Studio360Config: StudioConfig = {
 	// "Voice Over / ILU / Lower Third can't be found" while AMCP PLAY still succeeds.
 	httpProxyBaseUrl: 'http://localhost:8080/package',
 	visionMixer: {
-		type: VisionMixerDevice.Atem,
-		host: '0.0.0.0',
-		port: 9910,
-		deviceId: 'atem0',
+		type: VisionMixerDevice.VMix,
+		host: '127.0.0.1',
+		port: 8099,
+		deviceId: 'vmix0',
 	},
 	audioMixer: {
 		host: 'localhost',
@@ -23,19 +23,14 @@ export const Studio360Config: StudioConfig = {
 	casparcg: {
 		host: 'localhost',
 		port: 5250,
+		// vMix program switching: the LED output, the clean-GFX channel (keyed over the
+		// vMix program) and the two look channels (NDI A / NDI B into vMix look inputs).
 		hypercomposed: {
 			ledChannel: 1,
-			pgmChannel: 2,
-			bgChannelA: 3,
-			bgChannelB: 4,
-			// ATEM-classic map (route bus on ch2, looks on ch3/4). vMix studios must
-			// remap to pgmChannel 4 (clean GFX = NDI GFX), bgChannelA 2 / bgChannelB 3
-			// (looks = NDI A / NDI B) so vmixProgram inputs 2/3/4 line up — otherwise
-			// look content feeds the clean-GFX input and PGM graphics feed look A.
-			camIngestChannel: 5,
-			// Opened once on ch5 ingest; look 3/4-115 PLAY route://5 (never a second DeckLink).
-			pgmCameraProducer: 'dshow://video=OBS Virtual Camera',
-			// Burn-in "1. LED" … "5. CAM" on layer 990 (needs gfx/debug-channel-label).
+			bgChannelA: 2,
+			bgChannelB: 3,
+			pgmChannel: 4,
+			// Burn-in "1. LED" … "4. Full" on layer 990 (needs gfx/debug-channel-label).
 			debugChannelLabels: false,
 		},
 	},
@@ -57,16 +52,5 @@ export const Studio360Config: StudioConfig = {
 		bedDInput: 9,
 		// Audio Channel 31 In (preset input 17) — ramps down under SYN / Intro / Outro.
 		micInput: 17,
-	},
-	atemOutputs: {},
-	atemSources: {
-		camera1: { input: 1, type: SourceType.Camera },
-		camera2: { input: 2, type: SourceType.Camera },
-		camera3: { input: 3, type: SourceType.Camera },
-		camera4: { input: 4, type: SourceType.Camera },
-		remote1: { input: 5, type: SourceType.Remote },
-		remote2: { input: 6, type: SourceType.Remote },
-		mediaplayer: { input: 7, type: SourceType.MediaPlayer },
-		graphics: { input: 8, type: SourceType.Graphics },
 	},
 }

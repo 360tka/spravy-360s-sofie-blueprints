@@ -6,11 +6,10 @@ import { applyConfig } from '../base/studio/applyConfig/index.js'
 import { getCasparCGMappings, getHypercomposedChannels } from '../base/studio/applyConfig/mappings/casparcg.js'
 import {
 	BgChannelLayers,
-	CamIngestChannelLayers,
 	LedChannelLayers,
 	PgmChannelLayers,
 } from '../base/studio/applyConfig/mappings/casparcgLayers.js'
-import { SourceType, StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
+import { StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
 
 const baseStudioConfig: StudioConfig = {
@@ -20,10 +19,10 @@ const baseStudioConfig: StudioConfig = {
 	ingestMediaFolder: 'c:/casparcg/sofie-demo-media',
 	httpProxyBaseUrl: 'http://localhost:8080/package',
 	visionMixer: {
-		type: VisionMixerDevice.Atem,
+		type: VisionMixerDevice.VMix,
 		host: '127.0.0.1',
-		port: 9910,
-		deviceId: 'atem0',
+		port: 8099,
+		deviceId: 'vmix0',
 	},
 	audioMixer: {
 		host: 'localhost',
@@ -37,10 +36,6 @@ const baseStudioConfig: StudioConfig = {
 	sisyfosSources: {},
 	vmixSources: {},
 	vmixProgram: { cameraInput: 1, lookAInput: 2, lookBInput: 3, cleanGfxInput: 4, bedAInput: 5, bedCInput: 6 },
-	atemOutputs: {},
-	atemSources: {
-		camera1: { input: 1, type: SourceType.Camera },
-	},
 }
 
 function getMappingOptions(layer: CasparCGLayers, studioConfig: StudioConfig = baseStudioConfig) {
@@ -53,13 +48,12 @@ function getMappingOptions(layer: CasparCGLayers, studioConfig: StudioConfig = b
 }
 
 describe('casparcgMappings', () => {
-	it('defaults hypercomposed channels to LED=1, PGM=2, BG A=3, BG B=4, CAM ingest=5', () => {
+	it('defaults hypercomposed channels to LED=1, PGM=2, BG A=3, BG B=4 when the settings bag is absent', () => {
 		expect(getHypercomposedChannels({ studio: baseStudioConfig })).toEqual({
 			ledChannel: 1,
 			pgmChannel: 2,
 			bgChannelA: 3,
 			bgChannelB: 4,
-			camIngestChannel: 5,
 		})
 	})
 
@@ -73,7 +67,6 @@ describe('casparcgMappings', () => {
 					pgmChannel: 5,
 					bgChannelA: 6,
 					bgChannelB: 7,
-					camIngestChannel: 8,
 				},
 			},
 		}
@@ -83,13 +76,11 @@ describe('casparcgMappings', () => {
 			pgmChannel: 5,
 			bgChannelA: 6,
 			bgChannelB: 7,
-			camIngestChannel: 8,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGClipPlayer1, overrideConfig).channel).toBe(4)
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmRoute, overrideConfig).channel).toBe(5)
+		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsLogo, overrideConfig).channel).toBe(5)
 		expect(getMappingOptions(CasparCGLayers.CasparCGClipPlayer2, overrideConfig).channel).toBe(6)
 		expect(getMappingOptions(CasparCGLayers.CasparCGClipPlayer2B, overrideConfig).channel).toBe(7)
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmCameraIngest, overrideConfig).channel).toBe(8)
 	})
 
 	it('corrects identical LED and PGM channels to a distinct set', () => {
@@ -111,7 +102,6 @@ describe('casparcgMappings', () => {
 			pgmChannel: 4,
 			bgChannelA: 5,
 			bgChannelB: 6,
-			camIngestChannel: 7,
 		})
 	})
 
@@ -141,11 +131,6 @@ describe('casparcgMappings', () => {
 			channel: 1,
 			layer: LedChannelLayers.EffectsPlayer,
 		})
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmEffectsPlayer)).toEqual({
-			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
-			layer: PgmChannelLayers.EffectsPlayer,
-		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmIntroPlayer)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
 			channel: 2,
@@ -163,19 +148,7 @@ describe('casparcgMappings', () => {
 		})
 	})
 
-	it('routes PGM bus to channel 2 (dual always-live routes + logo above wipe)', () => {
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmRouteA)).toEqual({
-			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
-			layer: PgmChannelLayers.RouteA,
-		})
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmRoute)).toEqual({
-			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
-			layer: PgmChannelLayers.RouteB,
-		})
-		expect(PgmChannelLayers.RouteB).toBeGreaterThan(PgmChannelLayers.RouteA)
-		expect(PgmChannelLayers.GraphicsLogo).toBeGreaterThan(PgmChannelLayers.RouteB)
+	it('routes the clean-GFX PGM channel (logo, intro overlay, headline L3D) to channel 2', () => {
 		expect(PgmChannelLayers.IntroOverlay).toBeGreaterThan(PgmChannelLayers.GraphicsLogo)
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsHeadline)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
@@ -184,12 +157,21 @@ describe('casparcgMappings', () => {
 		})
 	})
 
-	it('routes CAM ingest helper to channel 5 (sole DeckLink/dshow open)', () => {
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmCameraIngest)).toEqual({
-			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 5,
-			layer: CamIngestChannelLayers.Camera,
-		})
+	it('maps no Caspar program-switch layers (vMix owns routes, wipes and the camera)', () => {
+		const mappings = getCasparCGMappings({ studio: baseStudioConfig })
+		const retired = [
+			'casparcg_pgm_route_a',
+			'casparcg_pgm_route',
+			'casparcg_effects_player_pgm',
+			'casparcg_effects_player_pgm_sjv',
+			'casparcg_effects_player_pgm_sport',
+			'casparcg_effects_player_pgm_pocasie',
+			'casparcg_pgm_camera_ingest',
+			'casparcg_debug_label_cam_ingest',
+		]
+		for (const layer of retired) {
+			expect(mappings[layer]).toBeUndefined()
+		}
 	})
 
 	it('routes look A compose stack to BG channel 3', () => {
@@ -304,7 +286,7 @@ describe('casparcgMappings', () => {
 
 	it('preloads look compose media on the idle channel only (next part, distance 1)', () => {
 		const mappings = getCasparCGMappings({ studio: baseStudioConfig })
-		// Clip / ILU / cam / db_loop PRELOAD with depth+distance 1: the immediate
+		// Clip / ILU / cam PRELOAD with depth+distance 1: the immediate
 		// next part LOADBGs paused onto the idle channel so the Take hot-PLAY is an
 		// instant promote (no cold decode → no bg_loop blink on hard cuts). The
 		// search must never reach past the next part — a deeper same-channel part
@@ -316,8 +298,6 @@ describe('casparcgMappings', () => {
 			CasparCGLayers.CasparCGPgmIluPlayerB,
 			CasparCGLayers.CasparCGPgmCamera,
 			CasparCGLayers.CasparCGPgmCameraB,
-			CasparCGLayers.CasparCGPgmDoubleBoxLoop,
-			CasparCGLayers.CasparCGPgmDoubleBoxLoopB,
 		]
 		for (const layer of preloaded) {
 			expect(mappings[layer]?.lookahead).toBe(LookaheadMode.PRELOAD)
@@ -327,50 +307,17 @@ describe('casparcgMappings', () => {
 		// LED ilu player preloads too: ilu-zaver arms while ZAVER is Next (weather cover).
 		expect(mappings[CasparCGLayers.CasparCGIluPlayer]?.lookahead).toBe(LookaheadMode.PRELOAD)
 		expect(mappings[CasparCGLayers.CasparCGIluPlayer]?.lookaheadMaxSearchDistance).toBe(1)
-		// Sticky bg_loop underlay and native cam ingest stay NONE.
+		// db_loop is phase-locked from baseline (opacity only) — a LOADBG'd copy must never be promoted.
+		expect(mappings[CasparCGLayers.CasparCGPgmDoubleBoxLoop]?.lookahead).toBe(LookaheadMode.NONE)
+		expect(mappings[CasparCGLayers.CasparCGPgmDoubleBoxLoopB]?.lookahead).toBe(LookaheadMode.NONE)
+		// Sticky bg_loop underlay stays NONE.
 		expect(mappings[CasparCGLayers.CasparCGLookBgLoop]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGLookBgLoopB]?.lookahead).toBe(LookaheadMode.NONE)
-		expect(mappings[CasparCGLayers.CasparCGPgmCameraIngest]?.lookahead).toBe(LookaheadMode.NONE)
-		expect(mappings[CasparCGLayers.CasparCGPgmRoute]?.lookahead).toBe(LookaheadMode.NONE)
-		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayer]?.lookahead).toBe(LookaheadMode.PRELOAD)
-		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayer]?.lookaheadDepth).toBe(1)
-		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayer]?.lookaheadMaxSearchDistance).toBe(100)
-		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayerSjv]?.lookahead).toBe(LookaheadMode.PRELOAD)
-		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayerSport]?.lookahead).toBe(LookaheadMode.PRELOAD)
-		expect(mappings[CasparCGLayers.CasparCGPgmEffectsPlayerPocasie]?.lookahead).toBe(LookaheadMode.PRELOAD)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsLogo]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsInsideIlu]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsInsideIluB]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsPgmLowerThird]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGGraphicsPgmLowerThirdB]?.lookahead).toBe(LookaheadMode.NONE)
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmEffectsPlayer).layer).toBe(PgmChannelLayers.EffectsPlayer)
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmEffectsPlayerSjv).layer).toBe(
-			PgmChannelLayers.EffectsPlayerSjv
-		)
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmEffectsPlayerSport).layer).toBe(
-			PgmChannelLayers.EffectsPlayerSport
-		)
-		expect(getMappingOptions(CasparCGLayers.CasparCGPgmEffectsPlayerPocasie).layer).toBe(
-			PgmChannelLayers.EffectsPlayerPocasie
-		)
-		expect(PgmChannelLayers.EffectsPlayer).toBe(205)
-		expect(PgmChannelLayers.EffectsPlayerSjv).toBe(206)
-		expect(PgmChannelLayers.EffectsPlayerSport).toBe(207)
-		expect(PgmChannelLayers.EffectsPlayerPocasie).toBe(208)
-		// Distinct physical layers — PRELOAD of one wipe file must not touch another.
-		const wipeLayers = [
-			PgmChannelLayers.EffectsPlayer,
-			PgmChannelLayers.EffectsPlayerSjv,
-			PgmChannelLayers.EffectsPlayerSport,
-			PgmChannelLayers.EffectsPlayerPocasie,
-		]
-		expect(new Set(wipeLayers).size).toBe(4)
-	})
-
-	it('dual PGM routes never lookahead (a background route:// airs stale frames on PLAY)', () => {
-		const mappings = getCasparCGMappings({ studio: baseStudioConfig })
-		expect(mappings[CasparCGLayers.CasparCGPgmRoute]?.lookahead).toBe(LookaheadMode.NONE)
-		expect(mappings[CasparCGLayers.CasparCGPgmRouteA]?.lookahead).toBe(LookaheadMode.NONE)
 	})
 
 	it('configures the CasparCG device at 1080p5000 (fps: 50) so casparcg-state time2Frames is correct', () => {

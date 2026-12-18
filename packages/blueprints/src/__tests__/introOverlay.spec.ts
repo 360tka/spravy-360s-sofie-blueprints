@@ -12,7 +12,7 @@ import { CasparCGLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType } from '../common/definitions/objects.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -186,7 +186,7 @@ describe('intro overlay + bg-loop layered videos', () => {
 		const introPart = segment.parts.find((part) => part.payload.name === 'Intro')
 		const layered = parseLayeredVideosFromObjects(
 			{ getHashId: (s: string) => s } as never,
-			hybridCasparConfig,
+			baseStudioConfig,
 			introPart?.objects ?? []
 		)
 		// Smoke Intro: overlay only (no bg-loop / wipe on this part).

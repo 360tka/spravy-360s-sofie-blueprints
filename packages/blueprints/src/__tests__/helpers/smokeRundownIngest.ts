@@ -56,17 +56,18 @@ export type SmokeRundownExport = {
 	}>
 }
 
-export const hybridCasparConfig: StudioConfig = {
+/** The studio architecture: hypercomposed CasparCG (LED 1, looks 2/3, clean GFX 4) + vMix program switching. */
+export const baseStudioConfig: StudioConfig = {
 	previewRenderer: '',
 	casparcgLatency: 50,
 	casparcgMediaFolder: 'c:/casparcg/sofie-demo-media',
 	ingestMediaFolder: 'c:/casparcg/sofie-demo-media',
 	httpProxyBaseUrl: 'http://localhost:8080/package',
 	visionMixer: {
-		type: VisionMixerDevice.Atem,
+		type: VisionMixerDevice.VMix,
 		host: '127.0.0.1',
-		port: 9910,
-		deviceId: 'atem0',
+		port: 8088,
+		deviceId: 'vmix0',
 	},
 	audioMixer: {
 		host: 'localhost',
@@ -76,24 +77,15 @@ export const hybridCasparConfig: StudioConfig = {
 	casparcg: {
 		host: 'localhost',
 		port: 5250,
-		hypercomposed: {
-			ledChannel: 1,
-			pgmChannel: 2,
-			bgChannelA: 3,
-			bgChannelB: 4,
-			camIngestChannel: 5,
-			pgmCameraProducer: 'dshow://video=OBS Virtual Camera',
-		},
+		hypercomposed: { ledChannel: 1, pgmChannel: 4, bgChannelA: 2, bgChannelB: 3 },
 	},
 	sisyfosSources: {},
-	vmixSources: {},
-	vmixProgram: { cameraInput: 1, lookAInput: 2, lookBInput: 3, cleanGfxInput: 4, bedAInput: 5, bedCInput: 6 },
-	atemOutputs: {},
-	atemSources: {
+	vmixSources: {
 		camera1: { input: 1, type: SourceType.Camera },
 		camera2: { input: 2, type: SourceType.Camera },
 		camera3: { input: 3, type: SourceType.Camera },
 	},
+	vmixProgram: { cameraInput: 1, lookAInput: 2, lookBInput: 3, cleanGfxInput: 4, bedAInput: 6, bedCInput: 7 },
 }
 
 function resolveSmokeRundownPath(): string {
@@ -167,7 +159,7 @@ export function mockSegmentContext(options?: {
 	unhashId?: (hash: string) => string
 }): ISegmentUserContext {
 	return {
-		getStudioConfig: () => ({ studio: hybridCasparConfig }),
+		getStudioConfig: () => ({ studio: baseStudioConfig }),
 		getShowStyleConfig: () => ({ dvePresets: {} }),
 		getStudioMappings: () => ({}),
 		getShowStyleSourceLayers: () => ({}),

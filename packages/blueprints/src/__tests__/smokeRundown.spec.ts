@@ -8,12 +8,12 @@ import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateGfxPart } from '../base/showstyle/part-adapters/gfx.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
-import { CasparCGLayers } from '../base/studio/layers.js'
+import { VMixLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType } from '../common/definitions/objects.js'
 import { resolveSegmentType } from '../common/definitions/rundownEditorTypes.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -170,17 +170,14 @@ describe('spravy-v3-smoke-rundown.json (muster)', () => {
 		expect(result.part.expectedDuration).toBe(7000)
 		expect(result.part.autoNext).toBeFalsy()
 
-		const pgmCam = result.pieces
+		// vMix owns the camera: fullscreen FILL on look-input layer 1 (zoom 1, no pan).
+		const lookCam = result.pieces
 			.flatMap((piece) => piece.content.timelineObjects ?? [])
-			.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCamera)
-		expect(pgmCam?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
-			noStarttime: true,
-			mixer: {
-				fill: { x: 0, y: 0, xScale: 1, yScale: 1 },
-			},
+			.find((obj) => obj.layer === VMixLayers.VMixLookInputA || obj.layer === VMixLayers.VMixLookInputB)
+		expect(lookCam?.content).toMatchObject({
+			deviceType: TSR.DeviceType.VMIX,
+			type: TSR.TimelineContentTypeVMix.INPUT,
+			layers: { 1: { input: baseStudioConfig.vmixProgram.cameraInput, zoom: 1, panX: 0, panY: 0 } },
 		})
 
 		const ilu = headline.objects.find((obj) => obj.clipName === 'gfx/headline')
@@ -199,7 +196,7 @@ describe('spravy-v3-smoke-rundown.json (muster)', () => {
 			subline: '(ne)odvolanie',
 		})
 
-		const graphics = parseGraphicsFromObjects(hybridCasparConfig, headlinePart?.objects ?? [])
+		const graphics = parseGraphicsFromObjects(baseStudioConfig, headlinePart?.objects ?? [])
 		const piece = graphics.pieces.find((p) => p.name.startsWith('gfx/l3d-headline'))
 		const caspar = piece?.content.timelineObjects?.[0]?.content as TSR.TimelineContentCCGTemplate | undefined
 		expect(piece, 'gfx/l3d-headline timeline piece missing from parseGraphicsFromObjects').toBeDefined()

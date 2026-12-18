@@ -39,7 +39,7 @@ import { getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { getRundown } from '../base/showstyle/rundown/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { applyConfig } from '../base/studio/applyConfig/index.js'
-import { getCasparCGMappings, VMIX_RETIRED_CASPAR_LAYERS } from '../base/studio/applyConfig/mappings/casparcg.js'
+import { getCasparCGMappings } from '../base/studio/applyConfig/mappings/casparcg.js'
 import { BgChannelLayers, PgmChannelLayers } from '../base/studio/applyConfig/mappings/casparcgLayers.js'
 import { getVMixMappings } from '../base/studio/applyConfig/mappings/vmix.js'
 import { TimelineBlueprintExt } from '../base/studio/customTypes.js'
@@ -47,7 +47,7 @@ import { AudioSourceType, StudioConfig, VisionMixerDevice } from '../base/studio
 import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../base/studio/layers.js'
 import { ObjectType, VideoObject } from '../common/definitions/objects.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -62,10 +62,10 @@ const BED_A_INPUT = 6
 const BED_C_INPUT = 7
 
 const vmixStudioConfig: StudioConfig = {
-	...hybridCasparConfig,
+	...baseStudioConfig,
 	visionMixer: { type: VisionMixerDevice.VMix, host: '127.0.0.1', port: 8088, deviceId: 'vmix0' },
 	casparcg: {
-		...hybridCasparConfig.casparcg,
+		...baseStudioConfig.casparcg,
 		hypercomposed: { ledChannel: 1, pgmChannel: 4, bgChannelA: 2, bgChannelB: 3 },
 	},
 	vmixSources: {},
@@ -79,7 +79,18 @@ const vmixStudioConfig: StudioConfig = {
 	},
 }
 
-const RETIRED_LAYERS = new Set<string>(VMIX_RETIRED_CASPAR_LAYERS)
+/** Caspar program-switch / cam-ingest layer ids that no longer exist — nothing may ever emit or map them. */
+const RETIRED_LAYER_IDS = [
+	'casparcg_pgm_route_a',
+	'casparcg_pgm_route',
+	'casparcg_effects_player_pgm',
+	'casparcg_effects_player_pgm_sjv',
+	'casparcg_effects_player_pgm_sport',
+	'casparcg_effects_player_pgm_pocasie',
+	'casparcg_pgm_camera_ingest',
+	'casparcg_debug_label_cam_ingest',
+]
+const RETIRED_LAYERS = new Set<string>(RETIRED_LAYER_IDS)
 const CASPAR_MUSIC_BEDS = new Set<string>([BG_MUSIC_A_FILE, BG_MUSIC_C_FILE])
 
 /** Segment context stub returning the given studio config. */
@@ -582,7 +593,7 @@ describe('vMix studio baseline + mappings', () => {
 
 	it('keeps only headline L3Ds on clean GFX; other L3Ds ride their look channel', () => {
 		const mappings = getCasparCGMappings({ studio: vmixStudioConfig })
-		for (const layer of VMIX_RETIRED_CASPAR_LAYERS) {
+		for (const layer of RETIRED_LAYER_IDS) {
 			expect(mappings[layer], `layer ${layer}`).toBeUndefined()
 		}
 		expect(mappings[CasparCGLayers.CasparCGGraphicsHeadline]?.options).toMatchObject({
@@ -883,7 +894,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 				objectsOf(next.pieces).some((obj) => {
 					const content = obj.content as TSR.TimelineContentCCGMedia | undefined
 					return (
-						idleLookMediaLayers(slot, true).map(String).includes(String(obj.layer)) &&
+						idleLookMediaLayers(slot).map(String).includes(String(obj.layer)) &&
 						content?.deviceType === TSR.DeviceType.CASPARCG &&
 						content.type === TSR.TimelineContentTypeCasparCg.MEDIA &&
 						!!content.file &&
@@ -893,7 +904,6 @@ describe('vMix feed mode (look feed inputs)', () => {
 			)
 			const liveSlots = liveLookSlotsForPieces(
 				current.pieces.filter((piece) => piece.sourceLayerId !== (SourceLayer.LookIdlePreview as string)),
-				true,
 				{ a: feedConfig.vmixProgram?.lookAInput, b: feedConfig.vmixProgram?.lookBInput }
 			)
 			const armExpected = hasPlaceholder && !!nextMediaSlot && !(nextMediaSlot && liveSlots.has(nextMediaSlot))
@@ -1022,13 +1032,10 @@ describe('vMix feed mode (look feed inputs)', () => {
 		expect(clear?.piece.content?.timelineObjects).toEqual([])
 	})
 
-	it('clip player maps to Caspar layer 120 on vMix studios', () => {
+	it('clip player maps to Caspar layer 120', () => {
 		const vmixMappings = getCasparCGMappings({ studio: feedConfig })
 		expect(vmixMappings[CasparCGLayers.CasparCGClipPlayer2]?.options).toMatchObject({ layer: 120 })
 		expect(vmixMappings[CasparCGLayers.CasparCGClipPlayer2B]?.options).toMatchObject({ layer: 120 })
-		const casparMappings = getCasparCGMappings({ studio: hybridCasparConfig })
-		expect(casparMappings[CasparCGLayers.CasparCGClipPlayer2]?.options).toMatchObject({ layer: 111 })
-		expect(casparMappings[CasparCGLayers.CasparCGClipPlayer2B]?.options).toMatchObject({ layer: 111 })
 	})
 	const isolatedWipePartOnLook = (input: number, preseedSequence = false, config: StudioConfig = feedConfig) => {
 		const exportData = loadSmokeRundownExport()
