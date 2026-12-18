@@ -27,12 +27,13 @@ export function getHypercomposedChannels(config: BlueprintConfig): Hypercomposed
 	const hypercomposed = config.studio.casparcg.hypercomposed
 	const used = new Set<number>()
 
-	return {
-		ledChannel: nextFreeChannel(hypercomposed?.ledChannel ?? 1, used),
-		pgmChannel: nextFreeChannel(hypercomposed?.pgmChannel ?? 2, used),
-		bgChannelA: nextFreeChannel(hypercomposed?.bgChannelA ?? 3, used),
-		bgChannelB: nextFreeChannel(hypercomposed?.bgChannelB ?? 4, used),
-	}
+	// vMix layout defaults: LED 1, look A 2, look B 3, clean-GFX (pgm) 4.
+	// Allocation order keeps the historical priority (LED, PGM, A, B) for de-confliction.
+	const ledChannel = nextFreeChannel(hypercomposed?.ledChannel ?? 1, used)
+	const pgmChannel = nextFreeChannel(hypercomposed?.pgmChannel ?? 4, used)
+	const bgChannelA = nextFreeChannel(hypercomposed?.bgChannelA ?? 2, used)
+	const bgChannelB = nextFreeChannel(hypercomposed?.bgChannelB ?? 3, used)
+	return { ledChannel, pgmChannel, bgChannelA, bgChannelB }
 }
 
 /** Plain Caspar layer mapping (channel/layer + lookahead mode). */

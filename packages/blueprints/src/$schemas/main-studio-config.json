@@ -116,23 +116,23 @@
 						"pgmChannel": {
 							"type": "integer",
 							"minimum": 1,
-							"default": 2,
+							"default": 4,
 							"ui:title": "PGM channel",
-							"ui:description": "Clean-GFX channel (logo, countup, intro/outro, headline L3Ds) keyed over the vMix program. Story looks are composed on BG A/B, not here."
+							"ui:description": "Clean-GFX channel (logo, countup, intro/outro, headline L3Ds) keyed over the vMix program (default 4; NDI into the clean-GFX input). Story looks are composed on BG A/B, not here."
 						},
 						"bgChannelA": {
 							"type": "integer",
 							"minimum": 1,
-							"default": 3,
+							"default": 2,
 							"ui:title": "BG look channel A",
-							"ui:description": "Render-only Caspar channel that pre-builds look A (e.g. DoubleBox). No Screen/NDI/SDI consumer in caspar.config."
+							"ui:description": "Caspar channel that pre-builds look A (default 2); needs an NDI consumer feeding the look A vMix feed input."
 						},
 						"bgChannelB": {
 							"type": "integer",
 							"minimum": 1,
-							"default": 4,
+							"default": 3,
 							"ui:title": "BG look channel B",
-							"ui:description": "Render-only Caspar channel that pre-builds look B (e.g. fullscreen SYN/VT). Ping-pongs with A so the on-air look is never rebuilt while on air."
+							"ui:description": "Caspar channel that pre-builds look B (default 3); needs an NDI consumer feeding the look B vMix feed input. Ping-pongs with A so the on-air look is never rebuilt while on air."
 						},
 						"lookPrerollMs": {
 							"type": "integer",

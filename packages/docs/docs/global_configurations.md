@@ -32,29 +32,21 @@ This is how the blueprints know how much to preroll certain pieces by to account
 
 ### Hypercomposed output channels
 
-LED / PGM / BG look channel numbers for the Caspar hypercomposed topology:
+LED / PGM / BG look channel numbers for the vMix program-switching topology (these are the defaults when `casparcg.hypercomposed` is omitted; studios that relied on the old implicit defaults PGM 2 / BG A 3 / BG B 4 must now set them explicitly or re-wire):
 
 | Key | Default | Role |
 |-----|--------:|------|
 | `ledChannel` | 1 | LED wall (bg loop + headline ILU) |
-| `pgmChannel` | 2 | Route bus + persistent overlays (logo-bug, intro) |
-| `bgChannelA` | 3 | **DoubleBox** look (cam + ILU + `db_loop` + L3D; render-only) |
-| `bgChannelB` | 4 | **Full** look (headlines / SYN / weather / fullscreen cam; render-only) |
+| `pgmChannel` | 4 | Clean-GFX channel only (logo, countup, intro/outro, headline L3Ds) — NDI into the vMix clean-GFX input, keyed on Overlay 1 |
+| `bgChannelA` | 2 | Look A render channel (NDI out "A") |
+| `bgChannelB` | 3 | Look B render channel (NDI out "B") |
 | `lookPrerollMs` | 1500 | Extra preroll on wiped Takes so CEF + clips can cue on the idle BG channel |
 
 `caspar.config` must declare **at least 4 channels**. Four 1080p50 channels can be GPU-heavy — confirm headroom on the studio box if playback stutters.
 
 Look channels ping-pong: each look-bearing Take claims the idle look slot (Caspar ch2 = look A, ch3 = look B, each fed over NDI into its vMix look input), and the off-air slot is dressed before the Take. vMix switches PROGRAM to that look input with the part's stinger (`Stinger1–4`, from the editorial `wipe` piece) or a `Cut`. Clean graphics (headline L3Ds, intro/outro, the Počítadlo countup) live on Caspar ch4, keyed on vMix Overlay 1. Each look slot **must** have a feed input (`vmixProgram.lookAFeedInput` / `lookBFeedInput`); the studio config validation reports an error otherwise.
 
-**vMix studios** (`visionMixer.type: Vmix`) rewire the same Caspar outputs differently — vMix owns the program bus, so there is no route bus and the looks must land on the channels vMix reads as inputs:
-
-| Key | vMix value | Role |
-|-----|-----------:|------|
-| `pgmChannel` | **4** | Clean-GFX channel only (logo, countup, intro/outro, look L3Ds) — keyed over the vMix program, no routes or wipes |
-| `bgChannelA` | **2** | Look A render channel (NDI out "A") |
-| `bgChannelB` | **3** | Look B render channel (NDI out "B") |
-
-`vmixProgram` input numbers then name the vMix inputs fed by those channels (e.g. `lookAInput` 2 = NDI A, `lookBInput` 3 = NDI B, `cleanGfxInput` 4 = NDI GFX). Leaving the legacy defaults (`pgmChannel` 2, BG 3/4) makes look content — including `bg_loop` — appear on the clean-GFX input while PGM graphics and L3Ds land on the look-A input. Set `visionMixer.port` to the vMix TCP API port **8099**; the HTTP API port 8088 is used only by input media polling, not commands.
+Each look is a vMix **composite** input (`vmixProgram.lookAInput` / `lookBInput`): the camera (`cameraInput`) on layer 1 and that look's own raw Caspar NDI **feed** input (`lookAFeedInput` / `lookBFeedInput`) on layer 2, above the camera. The feed is **not** the composite — they must be different inputs. For the `studio360` preset: composites `lookAInput` 7 / `lookBInput` 8; feeds `lookAFeedInput` 2 (Caspar ch2 NDI) / `lookBFeedInput` 3 (Caspar ch3 NDI); `cleanGfxInput` 4 (Caspar ch4 NDI); `cameraInput` 1. Set `visionMixer.port` to the vMix TCP API port **8099**; the HTTP API port 8088 is used only by input media polling, not commands.
 
 ## Showstyle Configuration
 

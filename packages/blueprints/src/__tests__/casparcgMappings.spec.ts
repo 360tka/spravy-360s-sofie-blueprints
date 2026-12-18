@@ -48,13 +48,21 @@ function getMappingOptions(layer: CasparCGLayers, studioConfig: StudioConfig = b
 }
 
 describe('casparcgMappings', () => {
-	it('defaults hypercomposed channels to LED=1, PGM=2, BG A=3, BG B=4 when the settings bag is absent', () => {
+	it('defaults hypercomposed channels to the vMix layout (LED=1, BG A=2, BG B=3, clean-GFX PGM=4) when the settings bag is absent', () => {
 		expect(getHypercomposedChannels({ studio: baseStudioConfig })).toEqual({
 			ledChannel: 1,
-			pgmChannel: 2,
-			bgChannelA: 3,
-			bgChannelB: 4,
+			pgmChannel: 4,
+			bgChannelA: 2,
+			bgChannelB: 3,
 		})
+	})
+
+	it('defaults to the vMix layout when the hypercomposed bag is empty', () => {
+		expect(
+			getHypercomposedChannels({
+				studio: { ...baseStudioConfig, casparcg: { ...baseStudioConfig.casparcg, hypercomposed: {} } },
+			})
+		).toEqual({ ledChannel: 1, pgmChannel: 4, bgChannelA: 2, bgChannelB: 3 })
 	})
 
 	it('uses configured hypercomposed channels when present', () => {
@@ -100,8 +108,8 @@ describe('casparcgMappings', () => {
 		).toEqual({
 			ledChannel: 3,
 			pgmChannel: 4,
-			bgChannelA: 5,
-			bgChannelB: 6,
+			bgChannelA: 2,
+			bgChannelB: 5,
 		})
 	})
 
@@ -118,12 +126,12 @@ describe('casparcgMappings', () => {
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsLogo)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
+			channel: 4,
 			layer: PgmChannelLayers.GraphicsLogo,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmIntroPlayer)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
+			channel: 4,
 			layer: PgmChannelLayers.IntroOverlay,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGAudioBed)).toEqual({
@@ -133,16 +141,16 @@ describe('casparcgMappings', () => {
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGAudioBedPgm)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
+			channel: 4,
 			layer: PgmChannelLayers.AudioBed,
 		})
 	})
 
-	it('routes the clean-GFX PGM channel (logo, intro overlay, headline L3D) to channel 2', () => {
+	it('routes the clean-GFX PGM channel (logo, intro overlay, headline L3D) to channel 4', () => {
 		expect(PgmChannelLayers.IntroOverlay).toBeGreaterThan(PgmChannelLayers.GraphicsLogo)
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsHeadline)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
+			channel: 4,
 			layer: PgmChannelLayers.GraphicsLowerThird,
 		})
 	})
@@ -164,79 +172,79 @@ describe('casparcgMappings', () => {
 		}
 	})
 
-	it('routes look A compose stack to BG channel 3', () => {
+	it('routes look A compose stack to BG channel 2', () => {
 		expect(getMappingOptions(CasparCGLayers.CasparCGLookBgLoop)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 3,
+			channel: 2,
 			layer: BgChannelLayers.BgLoop,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGClipPlayer2)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 3,
+			channel: 2,
 			layer: BgChannelLayers.ClipPlayer,
 		})
 		expect(BgChannelLayers.ClipPlayer).toBeGreaterThan(BgChannelLayers.BgLoop)
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmCamera)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 3,
+			channel: 2,
 			layer: BgChannelLayers.Camera,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmIluPlayer)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 3,
+			channel: 2,
 			layer: BgChannelLayers.IluPlayer,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmDoubleBoxLoop)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 3,
+			channel: 2,
 			layer: BgChannelLayers.DoubleBoxLoop,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsInsideIlu)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 3,
+			channel: 2,
 			layer: BgChannelLayers.InsideIluGraphics,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsPgmLowerThird)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 3,
+			channel: 2,
 			layer: BgChannelLayers.GraphicsLowerThird,
 		})
 	})
 
-	it('routes look B compose stack to BG channel 4 with the same relative layers', () => {
+	it('routes look B compose stack to BG channel 3 with the same relative layers', () => {
 		expect(getMappingOptions(CasparCGLayers.CasparCGLookBgLoopB)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 4,
+			channel: 3,
 			layer: BgChannelLayers.BgLoop,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGClipPlayer2B)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 4,
+			channel: 3,
 			layer: BgChannelLayers.ClipPlayer,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmCameraB)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 4,
+			channel: 3,
 			layer: BgChannelLayers.Camera,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmIluPlayerB)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 4,
+			channel: 3,
 			layer: BgChannelLayers.IluPlayer,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmDoubleBoxLoopB)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 4,
+			channel: 3,
 			layer: BgChannelLayers.DoubleBoxLoop,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsInsideIluB)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 4,
+			channel: 3,
 			layer: BgChannelLayers.InsideIluGraphics,
 		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsPgmLowerThirdB)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 4,
+			channel: 3,
 			layer: BgChannelLayers.GraphicsLowerThird,
 		})
 	})
@@ -322,7 +330,7 @@ describe('casparcgMappings', () => {
 	it('routes 360° sekúnd logo-bug to PGM (not LED, not BG look)', () => {
 		expect(getMappingOptions(CasparCGLayers.CasparCGGraphicsLogo)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 2,
+			channel: 4,
 			layer: PgmChannelLayers.GraphicsLogo,
 		})
 	})
