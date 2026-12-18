@@ -44,7 +44,7 @@ LED / PGM / BG look channel numbers for the Caspar hypercomposed topology:
 
 `caspar.config` must declare **at least 4 channels**. Four 1080p50 channels can be GPU-heavy — confirm headroom on the studio box if playback stutters.
 
-Look channels are **semantic** (not index ping-pong): DoubleBox parts always route `route://{bgChannelA}` (default **3**); headlines and other Full parts always route `route://{bgChannelB}` (default **4**). All hypercomposed wiped Takes PLAY the wipe on PGM EffectsPlayer (200) and hard-cut MEDIA `route://N` at the wipe cut point (DoubleBox → ch3, Full-section → ch4). Logo-bug stays on PGM layer 123 above the route so it is not wiped away. Full contract table: [PGM route contract](./pgm_route_contract.md).
+Look channels ping-pong: each look-bearing Take claims the idle look slot (Caspar ch2 = look A, ch3 = look B, each fed over NDI into its vMix look input), and the off-air slot is dressed before the Take. vMix switches PROGRAM to that look input with the part's stinger (`Stinger1–4`, from the editorial `wipe` piece) or a `Cut`. Clean graphics (headline L3Ds, intro/outro, the Počítadlo countup) live on Caspar ch4, keyed on vMix Overlay 1. Each look slot **must** have a feed input (`vmixProgram.lookAFeedInput` / `lookBFeedInput`); the studio config validation reports an error otherwise.
 
 **vMix studios** (`visionMixer.type: Vmix`) rewire the same Caspar outputs differently — vMix owns the program bus, so there is no route bus and the looks must land on the channels vMix reads as inputs:
 
