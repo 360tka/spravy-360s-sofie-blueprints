@@ -484,13 +484,18 @@ export function createBackgroundMusicMutePiece(
 	})
 }
 
+/** Time before the intro ends when the baseline mic-on object takes over again. */
+export const INTRO_MIC_RESTORE_BEFORE_END_MS = 1000
+
 /** Intro mic-ramp piece (see {@link createBackgroundMusicMutePiece}). */
 export function createIntroBackgroundMusicMutePiece(
 	config: StudioConfig,
 	partExternalId: string,
 	durationMs?: number
 ): IBlueprintPiece {
-	return createBackgroundMusicMutePiece(config, partExternalId, 'Intro', durationMs)
+	const muteDurationMs =
+		durationMs === undefined ? undefined : Math.max(0, durationMs - INTRO_MIC_RESTORE_BEFORE_END_MS)
+	return createBackgroundMusicMutePiece(config, partExternalId, 'Intro', muteDurationMs)
 }
 
 /** Outro mic-ramp piece (see {@link createBackgroundMusicMutePiece}). */

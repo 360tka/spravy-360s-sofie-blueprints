@@ -11,6 +11,7 @@ import {
 	createIntroBackgroundMusicMutePiece,
 	createVmixMicRampDownTimelineObjects,
 	getVmixActiveBedForGeneration,
+	INTRO_MIC_RESTORE_BEFORE_END_MS,
 	resetVmixBedGenerationForTests,
 } from '../base/showstyle/helpers/backgroundMusic.js'
 import { parseClipVolume } from '../base/showstyle/helpers/clips.js'
@@ -2150,6 +2151,13 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		expect(mic[0].enable).toMatchObject({ start: MIC_CONFIG.casparcgLatency + 150 })
 		expect(mic[0].content).toMatchObject({ muted: false, volume: 0, fade: 150, audioBuses: 'M' })
 		expect(createVmixMicRampDownTimelineObjects(vmixStudioConfig, 0, 1)).toEqual([])
+	})
+
+	it('restores the mod mic one second before the intro ends', () => {
+		const intro = createIntroBackgroundMusicMutePiece(MIC_CONFIG, 'intro', 8000)
+		// Piece end hands the layer back to the baseline volume-100 object, so the
+		// mute window must close before the intro cue ends, not at the part boundary.
+		expect(intro.enable).toMatchObject({ start: 0, duration: 8000 - INTRO_MIC_RESTORE_BEFORE_END_MS })
 	})
 
 	it('maps the mic input to a vMix audio channel only when configured', () => {
