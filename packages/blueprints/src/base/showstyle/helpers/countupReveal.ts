@@ -168,17 +168,19 @@ function createCountupPiece(
 	config: StudioConfig,
 	partExternalId: string,
 	mode: 'reveal',
-	options?: { startMs?: number }
+	options?: { startMs?: number; durationMs?: number }
 ): IBlueprintPiece {
 	const name = '360 countup'
 	const startMs = Math.max(0, options?.startMs ?? 0)
+	// Authored Počítadlo duration > 0: the counter ends at start + duration (piece
+	// ends WithinPart, template runs its CG STOP / out animation). Otherwise it
+	// stays until rundown end.
+	const durationMs = options?.durationMs !== undefined && options.durationMs > 0 ? options.durationMs : undefined
 	return literal<IBlueprintPiece>({
-		enable: {
-			start: 0,
-		},
+		enable: durationMs !== undefined ? { start: 0, duration: Math.floor(startMs + durationMs) } : { start: 0 },
 		externalId: `${partExternalId}${COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX}`,
 		name,
-		lifespan: PieceLifespan.OutOnRundownEnd,
+		lifespan: durationMs !== undefined ? PieceLifespan.WithinPart : PieceLifespan.OutOnRundownEnd,
 		sourceLayerId: SourceLayer.Logo,
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Logo),
 		content: {
@@ -203,7 +205,7 @@ export function createCountupRevealPiece(
 	context: ICommonContext,
 	config: StudioConfig,
 	partExternalId: string,
-	options?: { startMs?: number }
+	options?: { startMs?: number; durationMs?: number }
 ): IBlueprintPiece {
 	return createCountupPiece(context, config, partExternalId, 'reveal', options)
 }
@@ -352,6 +354,8 @@ export function delayCountupRevealToWipeEnd(pieces: IBlueprintPiece[], wipeEndMs
 	const revealAtMs = Math.max(0, Math.floor(wipeEndMs))
 	for (const piece of pieces) {
 		if (!piece.externalId?.endsWith(COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX)) continue
+		// A bounded piece (authored duration) ends the same length after the delayed reveal.
+		const authoredDuration = (piece.enable as { duration?: number }).duration
 		piece.enable = { start: 0 }
 		const timelineObjects = piece.content.timelineObjects ?? []
 		let skipPiece = false
@@ -367,7 +371,11 @@ export function delayCountupRevealToWipeEnd(pieces: IBlueprintPiece[], wipeEndMs
 			}
 			;(obj as CountupTemplateTimelineObject).keyframes = countupRevealKeyframes(revealAtMs)
 		}
-		if (skipPiece) continue
+		if (skipPiece) {
+			if (authoredDuration !== undefined) piece.enable = { start: 0, duration: authoredDuration }
+			continue
+		}
+		if (authoredDuration !== undefined) piece.enable = { start: 0, duration: authoredDuration + revealAtMs }
 		piece.content.timelineObjects = [
 			...timelineObjects.filter((obj) => !isCountupTickObject(obj as TimelineBlueprintExt)),
 			...countupTickTimelineObjects(config, revealAtMs),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { TSR } from '@sofie-automation/blueprints-integration'
+import { PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { CameraProps, PartProps, PartType, SegmentType } from '../base/showstyle/definitions/index.js'
 import {
@@ -24,7 +24,7 @@ import {
 	smokeExportToIngestSegment,
 } from './helpers/smokeRundownIngest.js'
 
-function doubleBoxPart(externalId: string, withPocitadlo: boolean): PartProps<CameraProps> {
+function doubleBoxPart(externalId: string, withPocitadlo: boolean, pocitadloDuration = 0): PartProps<CameraProps> {
 	return {
 		type: PartType.Camera,
 		rawType: 'DoubleBox',
@@ -53,7 +53,7 @@ function doubleBoxPart(externalId: string, withPocitadlo: boolean): PartProps<Ca
 							objectType: ObjectType.Graphic as const,
 							clipName: 'gfx/logo-bug',
 							objectTime: 0,
-							duration: 0,
+							duration: pocitadloDuration,
 							isAdlib: false,
 							attributes: {},
 						},
@@ -94,6 +94,45 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 		)
 
 		expect(generated.parts.flatMap((part) => revealPieces(part.pieces))).toHaveLength(0)
+	})
+
+	it('ends the countup at start + duration when the Počítadlo piece has a duration', () => {
+		const generated = generateParts(
+			mockSegmentContext(),
+			storySegment('seg-tema', [doubleBoxPart('part-db-1', true, 20_000)]),
+			createLookSlotSequence()
+		)
+		const [reveal] = revealPieces(generated.parts[0].pieces)
+		expect(reveal.lifespan).toBe(PieceLifespan.WithinPart)
+		expect(reveal.enable).toEqual({ start: 0, duration: 20_000 })
+	})
+
+	it('adds the authored start to the duration and keeps ticks inside the same bounded piece', () => {
+		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
+		const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1', {
+			startMs: 5000,
+			durationMs: 10_000,
+		})
+		expect(reveal.lifespan).toBe(PieceLifespan.WithinPart)
+		expect(reveal.enable).toEqual({ start: 0, duration: 15_000 })
+		const tickObjs = (reveal.content.timelineObjects ?? []).filter(
+			(o) => (o.content as TSR.TimelineContentCCGMedia).type === TSR.TimelineContentTypeCasparCg.MEDIA
+		)
+		expect(tickObjs.length).toBeGreaterThan(0)
+
+		// Wipe-end delay (start 0 only) shifts the end with the reveal.
+		const delayed = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1', { durationMs: 10_000 })
+		delayCountupRevealToWipeEnd([delayed], 380, baseStudioConfig)
+		expect(delayed.enable).toEqual({ start: 0, duration: 10_380 })
+	})
+
+	it('keeps OutOnRundownEnd when the Počítadlo duration is absent or 0', () => {
+		const ctx = new PartContext(mockSegmentContext(), 'part-db-1')
+		for (const options of [undefined, { durationMs: 0 }, { startMs: 3000 }]) {
+			const reveal = createCountupRevealPiece(ctx, baseStudioConfig, 'part-db-1', options)
+			expect(reveal.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
+			expect(reveal.enable).toEqual({ start: 0 })
+		}
 	})
 
 	it('does not emit a plain gfx/logo-bug template piece alongside the countup', () => {

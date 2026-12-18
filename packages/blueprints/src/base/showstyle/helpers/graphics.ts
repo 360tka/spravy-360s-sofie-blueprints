@@ -971,7 +971,12 @@ export function parseGraphicsFromObjects(
 	const logoBug = graphicsObjects.find((o) => isLogoBugObject(o) && !o.isAdlib)
 	const countupPieces =
 		logoBug && context
-			? [createCountupRevealPiece(context, config, logoBug.id, { startMs: logoBug.objectTime ?? 0 })]
+			? [
+					createCountupRevealPiece(context, config, logoBug.id, {
+						startMs: logoBug.objectTime ?? 0,
+						durationMs: logoBug.duration,
+					}),
+				]
 			: []
 
 	return {
