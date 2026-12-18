@@ -6,14 +6,6 @@ import { SourceLayer } from './layers.js'
 export function getSourceLayer(): ISourceLayer[] {
 	const layers: ISourceLayer[] = [
 		{
-			_id: SourceLayer.Titles,
-			_rank: 200,
-			name: 'Titles',
-			abbreviation: 'VT',
-			type: SourceLayerType.VT,
-			onPresenterScreen: true,
-		},
-		{
 			_id: SourceLayer.PgmIntro,
 			_rank: 198,
 			name: 'Intro',

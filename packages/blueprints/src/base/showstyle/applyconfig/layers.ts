@@ -1,6 +1,5 @@
 export enum SourceLayer {
-	Titles = 'opener',
-	/** Intro / znelka overlay — PGM video clip, not the legacy Titles opener graphic. */
+	/** Intro / znelka overlay — PGM video clip. */
 	PgmIntro = 'pgm_intro',
 	Camera = 'cam',
 	Remote = 'remote',
@@ -45,7 +44,7 @@ export enum SourceLayer {
 	/**
 	 * PGM story-block wipe — EffectsPlayer overlay + delayed MEDIA route cut (DoubleBox + Full)
 	 * with route hard-cut at the wipe cut point.
-	 * Dedicated graphics source layer so wipe never shares Titles/VT with intro and is not
+	 * Dedicated graphics source layer so wipe never shares VT with intro and is not
 	 * pruned against Camera/VT on the exclusive `pgm` group.
 	 */
 	PgmWipe = 'pgm_wipe',

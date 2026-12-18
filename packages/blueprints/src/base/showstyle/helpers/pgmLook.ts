@@ -303,7 +303,7 @@ export function isDoubleBoxLook(rawType: string | undefined, objects: SomeObject
 }
 
 /**
- * Tracks the last on-air look slot so non-look parts (Remote / Titles / DVE) can
+ * Tracks the last on-air look slot so non-look parts (Remote / DVE) can
  * peek a stable underlay. Look-bearing Takes claim the **idle** opposite of peek
  * (ping-pong) so compose MEDIA always LOADBGs off-air before `route://` flips.
  */

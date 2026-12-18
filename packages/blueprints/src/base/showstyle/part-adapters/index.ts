@@ -28,7 +28,6 @@ import {
 	PartProps,
 	PartType,
 	SegmentProps,
-	TitlesProps,
 	VOProps,
 	VTProps,
 } from '../definitions/index.js'
@@ -76,7 +75,6 @@ import { generateGfxPart } from './gfx.js'
 import { generateIntroPart } from './intro.js'
 import { generateLayeredVideoPart } from './layeredVideo.js'
 import { generateRemotePart } from './remote.js'
-import { generateOpenerPart as generateTitlesPart } from './titles.js'
 import { generateVOPart } from './vo.js'
 import { generateVTPart } from './vt.js'
 
@@ -90,7 +88,7 @@ function isLookBearingPartType(type: PartType | null): boolean {
 		case PartType.LayeredVideo:
 			return true
 		default:
-			// Remote / Titles / Intro / DVE / Invalid / null — do not claim a look.
+			// Remote / Intro / DVE / Invalid / null — do not claim a look.
 			return false
 	}
 }
@@ -268,9 +266,6 @@ export function generateParts(
 					iluZaverAlreadyOnAir,
 					synMicStaysLive
 				)
-				break
-			case PartType.Titles:
-				newPart = generateTitlesPart(partContext, rawPart as unknown as PartProps<TitlesProps>)
 				break
 			case PartType.Intro: {
 				// Intro overlay on PGM (210); underlay claims idle so the next Take stays cross-slot.

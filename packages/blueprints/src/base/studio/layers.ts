@@ -50,7 +50,6 @@ export enum CasparCGLayers {
 	 * until the first Take (per-part OutOnRundownEnd EMPTY).
 	 */
 	CasparCGLedTestframe = 'casparcg_led_testframe',
-	CasparCGEffectsPlayer = 'casparcg_effects_player',
 	/** PGM intro / znelka overlay (clean-GFX channel layer 210) — never LED. */
 	CasparCGPgmIntroPlayer = 'casparcg_intro_player_pgm',
 	/** Look A DoubleBox story ILU (BG A layer 116) — left window; not headline chrome. */

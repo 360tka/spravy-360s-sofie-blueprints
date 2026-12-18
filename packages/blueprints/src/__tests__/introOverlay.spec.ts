@@ -59,7 +59,6 @@ describe('intro overlay + bg-loop layered videos', () => {
 
 		expect(introTl?.layer).toBe(CasparCGLayers.CasparCGPgmIntroPlayer)
 		expect(introPiece?.sourceLayerId).toBe(SourceLayer.PgmIntro)
-		expect(introPiece?.sourceLayerId).not.toBe(SourceLayer.Titles)
 		expect(introPiece?.content.ignoreMediaObjectStatus).toBe(true)
 
 		// Caspar PLAY omits extension; Package Manager must look up the real .mov on disk.

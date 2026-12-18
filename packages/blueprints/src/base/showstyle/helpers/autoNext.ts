@@ -34,9 +34,6 @@ export function autoNextPublicData(
  */
 export const FORCE_INTRO_AUTO_NEXT = true
 
-/** The titles opener always auto-takes once timed; RE labels this on read-back. */
-export const FORCE_TITLES_AUTO_NEXT = true
-
 /** Forced AUTO still requires a duration Core can use. */
 export function autoNextForced(expectedDuration: number | undefined): boolean {
 	return Number(expectedDuration) > 0

@@ -185,7 +185,6 @@ export function getCasparCGMappings(config: BlueprintConfig): BlueprintMappings 
 		// headline ILUs on the same layer.
 		[CasparCGLayers.CasparCGIluPlayer]: casparPreloadMapping(ledChannel, LedChannelLayers.IluPlayer),
 		[CasparCGLayers.CasparCGClipPlayerPreview]: casparLayerMapping(ledChannel, LedChannelLayers.ClipPreview),
-		[CasparCGLayers.CasparCGEffectsPlayer]: casparLayerMapping(ledChannel, LedChannelLayers.EffectsPlayer),
 		[CasparCGLayers.CasparCGGraphicsTicker]: casparLayerMapping(ledChannel, LedChannelLayers.GraphicsTicker),
 		[CasparCGLayers.CasparCGGraphicsLowerThird]: casparLayerMapping(
 			ledChannel,

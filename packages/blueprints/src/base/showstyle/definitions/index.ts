@@ -20,7 +20,6 @@ export enum PartType {
 	Remote = 'remote',
 	VT = 'vt',
 	VO = 'vo',
-	Titles = 'titles',
 	/** Overlay intro (EffectsPlayer) with optional controllable bg-loop piece. */
 	Intro = 'intro',
 	DVE = 'dve',
@@ -30,16 +29,7 @@ export enum PartType {
 }
 
 export type AllProps =
-	| CameraProps
-	| RemoteProps
-	| VTProps
-	| VOProps
-	| TitlesProps
-	| IntroProps
-	| DVEProps
-	| GfxProps
-	| LayeredVideoProps
-	| InvalidProps
+	CameraProps | RemoteProps | VTProps | VOProps | IntroProps | DVEProps | GfxProps | LayeredVideoProps | InvalidProps
 
 export interface PartProps<T extends AllProps> extends IntermediatePart {
 	type: PartType | null
@@ -77,10 +67,6 @@ export interface PartBaseProps {
 
 export interface CameraProps extends PartBaseProps {
 	input: RawSourceInfo
-}
-
-export interface TitlesProps extends PartBaseProps {
-	variant: string
 }
 
 export interface IntroProps extends PartBaseProps {

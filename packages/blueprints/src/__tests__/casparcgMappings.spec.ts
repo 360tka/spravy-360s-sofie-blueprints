@@ -126,11 +126,6 @@ describe('casparcgMappings', () => {
 			channel: 2,
 			layer: PgmChannelLayers.GraphicsLogo,
 		})
-		expect(getMappingOptions(CasparCGLayers.CasparCGEffectsPlayer)).toEqual({
-			mappingType: TSR.MappingCasparCGType.Layer,
-			channel: 1,
-			layer: LedChannelLayers.EffectsPlayer,
-		})
 		expect(getMappingOptions(CasparCGLayers.CasparCGPgmIntroPlayer)).toEqual({
 			mappingType: TSR.MappingCasparCGType.Layer,
 			channel: 2,

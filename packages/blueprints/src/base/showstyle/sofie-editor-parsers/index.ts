@@ -23,7 +23,6 @@ import { parseGuest } from './guest.js'
 import { parseIntro } from './intro.js'
 import { parseLayeredVideo } from './layeredVideo.js'
 import { parseRemote } from './remote.js'
-import { parseOpener } from './titles.js'
 import { parseVO } from './vo.js'
 import { parseVT } from './vt.js'
 
@@ -115,9 +114,6 @@ export function parseEditorPart(partPayload: EditorIngestPart): PartProps<AllPro
 	}
 	if (partType.match(/guest/i)) {
 		return parseGuest(partPayload)
-	}
-	if (partType.match(/titles/i)) {
-		return parseOpener(partPayload)
 	}
 	if (partType.match(/vo/i)) {
 		return parseVO(partPayload)

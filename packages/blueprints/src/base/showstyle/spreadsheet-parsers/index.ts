@@ -10,7 +10,6 @@ import { parseDVE } from './dve.js'
 import { parseGfx } from './gfx.js'
 import { createInvalidProps } from './invalid.js'
 import { parseRemote } from './remote.js'
-import { parseOpener } from './titles.js'
 import { parseVO } from './vo.js'
 import { parseVT } from './vt.js'
 
@@ -38,9 +37,6 @@ function parseSpreadsheetPart(partPayload: SpreadsheetIngestPart): PartProps<All
 	}
 	if (partType.match(/vo/i)) {
 		return parseVO(partPayload)
-	}
-	if (partType.match(/titles/i)) {
-		return parseOpener(partPayload)
 	}
 	if (partType.match(/dve/i)) {
 		return parseDVE(partPayload)

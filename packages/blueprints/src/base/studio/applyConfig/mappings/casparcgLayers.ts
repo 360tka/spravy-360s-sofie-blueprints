@@ -28,7 +28,6 @@ export const LedChannelLayers = {
 	GraphicsStrap: 122,
 	/** @deprecated Prefer PGM logo; retained so layer numbers stay stable if remapped. */
 	GraphicsLogo: 123,
-	EffectsPlayer: 200,
 } as const
 
 /**
