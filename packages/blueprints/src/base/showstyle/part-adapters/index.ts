@@ -3,6 +3,7 @@ import {
 	BlueprintResultSegment,
 	IBlueprintPiece,
 	ISegmentUserContext,
+	IUserNotesContext,
 	JSONBlobStringify,
 	JSONSchema,
 	PieceLifespan,
@@ -16,7 +17,7 @@ import { PartContext } from '../../../common/context.js'
 import { SomeObject } from '../../../common/definitions/objects.js'
 import { literal, t } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
-import { CasparCGLayers } from '../../studio/layers.js'
+import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../../studio/layers.js'
 import { BlueprintUserOperationTypes } from '../../studio/userEditOperations/types.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import {
@@ -68,7 +69,7 @@ import {
 	raiseLookMediaPostrollForNextKeepalive,
 } from '../helpers/pgmLook.js'
 import { createStudioCalibrationClearPiece } from '../helpers/studioCalibration.js'
-import { vmixProgramCutMs } from '../helpers/visionMixer.js'
+import { getVmixLookInput, vmixProgramCutMs } from '../helpers/visionMixer.js'
 import { generateCameraPart } from './camera.js'
 import { generateDVEPart } from './dve.js'
 import { generateGfxPart } from './gfx.js'
@@ -116,6 +117,23 @@ export function resolveLookSlotForPart(
 		return lookSlots.peek()
 	}
 	return lookSlots.claimIdle()
+}
+
+/** vMix PROGRAM input a generated part's pieces cut to (undefined when it programs none). */
+function findVmixProgramInput(pieces: IBlueprintPiece[]): number | undefined {
+	for (const piece of pieces) {
+		for (const obj of piece.content.timelineObjects ?? []) {
+			const content = obj.content as { type?: string; input?: unknown }
+			if (
+				String(obj.layer) === (VMixLayers.VMixMeProgram as string) &&
+				content.type === TSR.TimelineContentTypeVMix.PROGRAM &&
+				typeof content.input === 'number'
+			) {
+				return content.input
+			}
+		}
+	}
+	return undefined
 }
 
 /**
@@ -565,6 +583,39 @@ export function generateParts(
 		for (const piece of dbLoopPieces) {
 			piece.lifespan = PieceLifespan.WithinPart
 		}
+	}
+
+	// A wiped Take whose PROGRAM input equals the previous on-air part's (two
+	// graphics-only Takes → both raw camera) makes TSR send no transition, so
+	// no stinger airs. Its wipe-tied mutes would still run — drop them so the
+	// audio is not muted without a visual. Segment-local: a first part cannot
+	// see the previous segment's program.
+	let previousProgramInput: number | undefined
+	for (let i = 0; i < parts.length; i++) {
+		const generated = parts[i]
+		if (generated.part.invalid || generated.part.floated) continue
+		const programInput = findVmixProgramInput(generated.pieces)
+		const wipePieces = generated.pieces.filter((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+		const isLookInput =
+			programInput !== undefined &&
+			(programInput === getVmixLookInput(studioConfig, 'A') ||
+				programInput === getVmixLookInput(studioConfig, 'B'))
+		if (
+			wipePieces.length > 0 &&
+			programInput !== undefined &&
+			programInput === previousProgramInput &&
+			!isLookInput
+		) {
+			;(context as Partial<IUserNotesContext>).notifyUserWarning?.(
+				`Wipe on "${generated.part.title}" will not fire: the vMix program input does not change from the previous part (no look media on either). Its wipe audio cues were removed.`
+			)
+			for (const wipePiece of wipePieces) {
+				wipePiece.content.timelineObjects = (wipePiece.content.timelineObjects ?? []).filter(
+					(obj) => String(obj.layer) !== (SisyfosLayers.ForceMute as string)
+				)
+			}
+		}
+		previousProgramInput = programInput ?? previousProgramInput
 	}
 
 	// Zoom pieces are attached after finalize — shift them to the picture cut

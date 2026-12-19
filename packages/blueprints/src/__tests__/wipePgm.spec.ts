@@ -15,6 +15,7 @@ import {
 	LOOK_HARD_CUT_OVERLAP_MS,
 } from '../base/showstyle/helpers/pgmLook.js'
 import { VMIX_STINGER_PREVIEW_LEAD_MS, vmixOutgoingOffAirMs } from '../base/showstyle/helpers/visionMixer.js'
+import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { generateLayeredVideoPart } from '../base/showstyle/part-adapters/layeredVideo.js'
 import { generateVOPart } from '../base/showstyle/part-adapters/vo.js'
 import { generateVTPart } from '../base/showstyle/part-adapters/vt.js'
@@ -582,5 +583,99 @@ describe('normalizeLayeredVideoFileName', () => {
 	it('does not treat inherited object keys as wipe aliases', () => {
 		expect(normalizeLayeredVideoFileName('wipe', 'toString')).toBe('wipes/toString')
 		expect(normalizeLayeredVideoFileName('wipe', 'constructor')).toBe('wipes/constructor')
+	})
+})
+
+describe('wiped Take with unchanged vMix program input', () => {
+	const exportData = loadSmokeRundownExport()
+	const wipePiece = (id: string) => ({
+		id: `${id}-wipe`,
+		objectType: 'wipe',
+		objectTime: 0,
+		duration: 0,
+		clipName: '',
+		attributes: { fileName: 'wipes/wipe' },
+	})
+	const gfxPart = (id: string) => ({
+		externalId: id,
+		name: id,
+		payload: {
+			externalId: id,
+			name: id,
+			type: 'GFX',
+			rank: 0,
+			pieces: [
+				wipePiece(id),
+				{
+					id: `${id}-l3d`,
+					objectType: 'l3d-mod',
+					objectTime: 0,
+					duration: 0,
+					clipName: '',
+					attributes: { name: 'Meno', title: 'titulok' },
+				},
+			],
+		},
+	})
+	const camPart = (id: string) => ({
+		externalId: id,
+		name: id,
+		payload: {
+			externalId: id,
+			name: id,
+			type: 'Cam',
+			rank: 0,
+			pieces: [
+				wipePiece(id),
+				{
+					id: `${id}-cam`,
+					objectType: 'camera',
+					objectTime: 0,
+					duration: 0,
+					clipName: '',
+					attributes: { camNo: 1 },
+				},
+			],
+		},
+	})
+	const generate = (parts: Array<ReturnType<typeof gfxPart> | ReturnType<typeof camPart>>) => {
+		resetVmixBedGenerationForTests()
+		const ingest = { ...smokeExportToIngestSegment(exportData, 'seg-tema-1'), parts }
+		const warn = vi.fn()
+		const config = {
+			...baseStudioConfig,
+			sisyfosSources: {
+				playback0: { source: 10, type: AudioSourceType.Playback },
+				host0: { source: 1, type: AudioSourceType.Host },
+			},
+		}
+		const ctx = {
+			...mockSegmentContext(),
+			getStudioConfig: () => ({ studio: config }),
+			notifyUserWarning: warn,
+		} as unknown as ReturnType<typeof mockSegmentContext>
+		const result = generateParts(ctx, convertIngestData(mockIngestContext, ingest as never))
+		const wipeMutes = (index: number) =>
+			result.parts[index].pieces
+				.filter((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+				.flatMap((piece) => piece.content.timelineObjects ?? [])
+				.filter((obj) => String(obj.layer) === (SisyfosLayers.ForceMute as string))
+		const wipeWarnings = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('will not fire'))
+		return { result, wipeMutes, wipeWarnings }
+	}
+
+	it('warns and drops the wipe mutes when two consecutive Takes program the same raw input', () => {
+		const { wipeMutes, wipeWarnings } = generate([gfxPart('a'), gfxPart('b')])
+		// First Take has no prior program in the segment — unaffected.
+		expect(wipeMutes(0).length).toBeGreaterThan(0)
+		expect(wipeMutes(1)).toHaveLength(0)
+		expect(wipeWarnings).toHaveLength(1)
+		expect(wipeWarnings[0]).toContain('"b"')
+	})
+
+	it('leaves a look to camera wiped Take untouched', () => {
+		const { wipeMutes, wipeWarnings } = generate([camPart('a'), gfxPart('b')])
+		expect(wipeWarnings).toHaveLength(0)
+		expect(wipeMutes(1).length).toBeGreaterThan(0)
 	})
 })

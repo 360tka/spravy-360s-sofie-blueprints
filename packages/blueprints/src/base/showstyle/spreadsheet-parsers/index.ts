@@ -17,7 +17,7 @@ function hasCameraPiece(part: SpreadsheetIngestPart): boolean {
 	return part.pieces.some((piece) => (piece.objectType as ObjectType) === ObjectType.Camera)
 }
 
-function parseSpreadsheetPart(partPayload: SpreadsheetIngestPart): PartProps<AllProps> {
+export function parseSpreadsheetPart(partPayload: SpreadsheetIngestPart): PartProps<AllProps> {
 	const partType = partPayload.type ?? ''
 
 	if (/^titles?$/i.test(partType.trim())) {

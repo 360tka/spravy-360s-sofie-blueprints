@@ -2171,6 +2171,47 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		expect(getVmixActiveBedForGeneration('spravy-v3-smoke')).toBe('C')
 	})
 
+	it('classifies spreadsheet parts with the spreadsheet parser for bed history', () => {
+		// A rejected Titles part (spreadsheet) must not persist a C-bed declaration.
+		const bedPart = (type: string, clipName: string) => ({
+			externalId: `${type}-${clipName}`,
+			name: type,
+			rank: 0,
+			payload: {
+				type,
+				pieces: [
+					{ objectType: 'graphic', attributes: { template: 'x' } },
+					{ objectType: 'video', attributes: { fileName: 'opener.mp4' } },
+					{ objectType: 'bg-music', clipName, attributes: {} },
+				],
+			},
+			userEditStates: {},
+		})
+		const build = (ingestType: string, partType = 'Titles') =>
+			getRundown(vmixContext(), {
+				externalId: `bed-ss-${ingestType}`,
+				type: ingestType,
+				name: 'ss',
+				payload: {},
+				userEditStates: {},
+				segments: [
+					{
+						externalId: 's1',
+						name: 'Seg',
+						rank: 0,
+						payload: {},
+						parts: [bedPart(partType, 'loops/bg_music_c.wav')],
+						userEditStates: {},
+					},
+				],
+			} as unknown as Parameters<typeof getRundown>[1]).rundown.privateData as {
+				vmixBedSegments: Array<{ declaresBed?: string }>
+			}
+		expect(build('spreadsheet').vmixBedSegments[0].declaresBed).toBeUndefined()
+		// Control: a valid spreadsheet part still declares its bed.
+		expect(build('spreadsheet', 'GFX').vmixBedSegments[0].declaresBed).toBe('C')
+	})
+
 	it('ramps the mod mic down 150ms into Intro mute pieces; micInput 0 disables it', () => {
 		const intro = createIntroBackgroundMusicMutePiece(MIC_CONFIG, 'intro', 3000)
 		const mic = audioOnLayer([intro], VMixLayers.VMixMicAudio)
