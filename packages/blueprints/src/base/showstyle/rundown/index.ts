@@ -8,7 +8,7 @@ import {
 } from '@sofie-automation/blueprints-integration'
 
 import { EditorIngestPart } from '../../../code-copy/rundown-editor/index.js'
-import { SpreadsheetIngestPart, SpreadsheetIngestRundown } from '../../../code-copy/spreadsheet-gateway/index.js'
+import { SpreadsheetIngestRundown } from '../../../code-copy/spreadsheet-gateway/index.js'
 import { resolveSegmentType } from '../../../common/definitions/rundownEditorTypes.js'
 import { literal } from '../../../common/util.js'
 import { PartType } from '../definitions/index.js'
