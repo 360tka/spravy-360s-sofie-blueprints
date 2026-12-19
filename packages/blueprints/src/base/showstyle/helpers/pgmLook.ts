@@ -684,6 +684,18 @@ export function finalizeHypercomposedPart(
 					DEFAULT_WIPE_FILE
 			)
 		: undefined
+	{
+		// vMix fires exactly one stinger, at the Take. A later-offset or second wipe cannot
+		// air at its authored time (it is dropped or fires early) — ask for a separate Take.
+		const wipeObjects = objects.filter(
+			(object) => object.objectType === ObjectType.Video && getVideoPlayLayer(object) === 'wipe'
+		)
+		if (wipeObjects.length > 1 || wipeObjects.some((object) => (object.objectTime ?? 0) !== 0)) {
+			;(context as Partial<IUserNotesContext>).notifyUserWarning?.(
+				'Wipe starts after the Take or a part has more than one wipe — vMix fires the stinger at the Take only. Split it into a separate Take.'
+			)
+		}
+	}
 	if (wipeFile && !isKnownWipeFile(wipeFile)) {
 		// Unknown names still map to Stinger1 — warn so the editor fixes it before air.
 		;(context as Partial<IUserNotesContext>).notifyUserWarning?.(

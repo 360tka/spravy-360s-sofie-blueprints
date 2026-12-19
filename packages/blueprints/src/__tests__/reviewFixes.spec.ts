@@ -163,4 +163,28 @@ describe('review fixes', () => {
 		expect(segment.parts[0].type).toBe(PartType.Invalid)
 		expect(JSON.stringify(segment.parts[0].payload)).toContain('Titles parts are no longer supported')
 	})
+
+	it('only the exact Titles/Title type is invalid; "VT subtitles" still parses as VT', () => {
+		const partOf = (type: string) =>
+			convertIngestData(mockIngestContext, {
+				externalId: 's',
+				name: 'seg',
+				rank: 0,
+				payload: { name: 'seg', externalId: 's', rank: 0 },
+				parts: [
+					{
+						externalId: 'p1',
+						name: type,
+						rank: 0,
+						payload: { type, externalId: 'p1', name: type, pieces: [], script: '', duration: 0 },
+					},
+				],
+			}).parts[0]
+		const typeOf = (type: string) => partOf(type).type
+		expect(typeOf('Titles')).toBe(PartType.Invalid)
+		expect(typeOf('title')).toBe(PartType.Invalid)
+		expect(typeOf(' Titles ')).toBe(PartType.Invalid)
+		// Reaches the VT parser (fails there for lack of a clip, not as a Titles part).
+		expect(JSON.stringify(partOf('VT subtitles').payload)).toContain('No video object')
+	})
 })

@@ -155,6 +155,42 @@ describe('wipe piece type → vMix stinger', () => {
 		expect(seeks).toContain(12000)
 	})
 
+	it('warns when a wipe starts after the Take or a part has a second wipe', () => {
+		const run = (mutate: (pieces: Array<Record<string, unknown>>) => void) => {
+			const { ingest, synExternalId } = withWipeOnSyn(exportData)
+			const syn = ingest.parts.find((part) => part.externalId === synExternalId)
+			const payload = syn?.payload as { pieces: Array<Record<string, unknown>> }
+			mutate(payload.pieces)
+			const segment = convertIngestData(mockIngestContext, ingest)
+			const synPart = segment.parts.find((part) => part.payload.externalId === synExternalId)
+			if (!synPart) throw new Error('missing syn part')
+			const warn = vi.fn()
+			const segmentContext = { ...mockSegmentContext(), notifyUserWarning: warn } as unknown as ReturnType<
+				typeof mockSegmentContext
+			>
+			generateVOPart(
+				new PartContext(segmentContext, synPart.payload.externalId),
+				synPart as PartProps<VOProps>,
+				'B',
+				'A'
+			)
+			return warn.mock.calls.map((call) => String(call[0])).filter((m) => m.includes('separate Take'))
+		}
+		expect(run(() => {})).toHaveLength(0)
+		expect(
+			run((pieces) => {
+				const wipe = pieces.find((p) => String(p.objectType).toLowerCase() === 'wipe')
+				if (wipe) wipe.objectTime = 2000
+			})
+		).toHaveLength(1)
+		expect(
+			run((pieces) => {
+				const wipe = pieces.find((p) => String(p.objectType).toLowerCase() === 'wipe')
+				if (wipe) pieces.push({ ...wipe, id: 'second-wipe' })
+			})
+		).toHaveLength(1)
+	})
+
 	it('honours editorial wipe cutPoint from RE payload for the outgoing keepalive', () => {
 		const { ingest, synExternalId } = withWipeOnSyn(exportData)
 		const syn = ingest.parts.find((part) => part.externalId === synExternalId)
