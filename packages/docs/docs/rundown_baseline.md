@@ -12,4 +12,4 @@ The Rundown Baseline tells Sofie how the hardware in the studio should be config
 - Configures the Sisyfos audio channels
 - In **rehearsal only**, until the first Take: the calibration frames (LED test frame, look-B frame, camera on look input B) — see `rehearsalCalibration` in the studio config
 
-Nothing visible is played from the baseline: the LED background loop, the headline pod, the countup and all graphics come only from editorial Rundown Editor pieces, and appear only while their piece is in the rundown.
+Activating the rundown does not start the LED background loop, the headline pod or the countup, and no graphics are played from the baseline: those come only from editorial Rundown Editor pieces and appear only while their piece is in the rundown. Activation does select look B on PROGRAM with the live camera beneath the feed; in rehearsal the calibration frames are visible until the first Take.

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { IBlueprintPieceType, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
@@ -123,6 +123,36 @@ describe('wipe piece type → vMix stinger', () => {
 		// Main VO clip must stay the story video, not the wipe.
 		expect(result.pieces[0]?.name).toContain('clips/')
 		expect(result.pieces[0]?.name).not.toContain('wipe')
+	})
+
+	it('warns on an unknown wipe file and keeps a finite authored seek on the idle-look hot cue', () => {
+		const { ingest, synExternalId } = withWipeOnSyn(exportData)
+		const syn = ingest.parts.find((part) => part.externalId === synExternalId)
+		const payload = syn?.payload as { pieces: Array<{ objectType: string; attributes: Record<string, unknown> }> }
+		const wipeIngest = payload.pieces.find((p) => p.objectType.toLowerCase() === 'wipe')
+		if (!wipeIngest) throw new Error('missing wipe')
+		wipeIngest.attributes.fileName = 'wipes/wipe_typo'
+		const video = payload.pieces.find((p) => /^(video|vo)$/i.test(p.objectType))
+		if (video) video.attributes.trimIn = 12
+		const segment = convertIngestData(mockIngestContext, ingest)
+		const synPart = segment.parts.find((part) => part.payload.externalId === synExternalId)
+		if (!synPart) throw new Error('missing syn part')
+		const warn = vi.fn()
+		const segmentContext = { ...mockSegmentContext(), notifyUserWarning: warn } as unknown as ReturnType<
+			typeof mockSegmentContext
+		>
+		const result = generateVOPart(
+			new PartContext(segmentContext, synPart.payload.externalId),
+			synPart as PartProps<VOProps>,
+			'B',
+			'A'
+		)
+		expect(warn.mock.calls[0][0]).toContain('wipes/wipe_typo')
+		const seeks = result.pieces
+			.flatMap((piece) => piece.content.timelineObjects ?? [])
+			.filter((obj) => (obj.keyframes ?? []).length > 0)
+			.map((obj) => (obj.content as TSR.TimelineContentCCGMedia).seek)
+		expect(seeks).toContain(12000)
 	})
 
 	it('honours editorial wipe cutPoint from RE payload for the outgoing keepalive', () => {

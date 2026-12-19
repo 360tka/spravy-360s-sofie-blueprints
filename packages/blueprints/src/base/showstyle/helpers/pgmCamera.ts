@@ -51,9 +51,12 @@ export function createVMixLookCameraTimelineObjects(
 	config: StudioConfig,
 	fill: TSR.Mixer['fill'],
 	base: Pick<TimelineBlueprintExt, 'enable' | 'priority'> = { enable: { start: 0 }, priority: 1 },
-	slot: 'A' | 'B' = 'A'
+	slot: 'A' | 'B' = 'A',
+	/** Part-authored Camera input for layer 1; defaults to the studio camera. */
+	authoredCameraInput?: number
 ): TimelineBlueprintExt[] {
-	const cameraInput = getVmixCameraInput(config)
+	const cameraInput =
+		authoredCameraInput !== undefined && authoredCameraInput > 0 ? authoredCameraInput : getVmixCameraInput(config)
 	if (cameraInput <= 0) return []
 	const feedInput = getVmixLookFeedInput(config, slot)
 	const layers: TSR.VMixLayers = { 1: { input: cameraInput, ...vmixLayerTransformFromFill(fill) } }

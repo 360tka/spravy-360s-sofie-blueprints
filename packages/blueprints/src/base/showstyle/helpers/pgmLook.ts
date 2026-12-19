@@ -7,6 +7,7 @@ import {
 	ICommonContext,
 	IOnSetAsNextContext,
 	ITranslatableMessage,
+	IUserNotesContext,
 	PieceLifespan,
 	TSR,
 } from '@sofie-automation/blueprints-integration'
@@ -52,6 +53,7 @@ import {
 	getVmixCameraInput,
 	getVmixLookFeedInput,
 	getVmixLookInput,
+	isKnownWipeFile,
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
 	vmixOutgoingOffAirMs,
@@ -682,6 +684,12 @@ export function finalizeHypercomposedPart(
 					DEFAULT_WIPE_FILE
 			)
 		: undefined
+	if (wipeFile && !isKnownWipeFile(wipeFile)) {
+		// Unknown names still map to Stinger1 — warn so the editor fixes it before air.
+		;(context as Partial<IUserNotesContext>).notifyUserWarning?.(
+			`Unknown wipe file "${wipeFile}" — playing vMix Stinger1. Use wipes/wipe, wipe_sjv, wipe_sport or wipe_pocasie.`
+		)
+	}
 	const wipeDurationMs = resolveWipeDurationMs(wipe?.duration, wipeFile)
 	const hasWipe = Boolean(wipe && wipeFile)
 	const wipePocasie = Boolean(wipeFile && isWipePocasieFile(wipeFile))
@@ -1723,7 +1731,10 @@ function applyL3dTakeOffsets(
 					layer === (LOOK_A_LAYERS.ilu as string) ||
 					layer === (LOOK_B_LAYERS.ilu as string)
 				const playAtMs = resumeClipIluAtTake && isLookClipOrIlu ? 0 : wipeAirCutMs
-				applyCasparHotPlayCue(obj as TimelineBlueprintExt, playAtMs, { seekMs: 0 })
+				// Preserve a finite authored seek (VT and SYN); 0 only when none supplied.
+				const authoredSeek = (content as { seek?: unknown }).seek
+				const seekMs = typeof authoredSeek === 'number' && Number.isFinite(authoredSeek) ? authoredSeek : 0
+				applyCasparHotPlayCue(obj as TimelineBlueprintExt, playAtMs, { seekMs })
 				continue
 			}
 
@@ -1873,7 +1884,7 @@ function partHasLookDoubleBoxLoopMedia(pieces: IBlueprintPiece[], lookSlot: Look
  * headline-only Take still falls back to the camera input instead of cutting to
  * a look that has no picture.
  */
-function partHasLookMedia(pieces: IBlueprintPiece[], lookSlot: LookSlot): boolean {
+export function partHasLookMedia(pieces: IBlueprintPiece[], lookSlot: LookSlot): boolean {
 	return (
 		partHasLookClipMedia(pieces, lookSlot) ||
 		partHasLookIluMedia(pieces, lookSlot) ||

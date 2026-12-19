@@ -60,11 +60,11 @@ export function createStudioCalibrationClearPiece(
 	const calibrationLayers: CasparCGLayers[] = []
 	if (calibration.ledTestFrameFile) calibrationLayers.push(CasparCGLayers.CasparCGLedTestframe)
 	if (calibration.lookFrameFile) calibrationLayers.push(CasparCGLayers.CasparCGLookCalibFrame)
-	// vMix feed mode: the pre-first-Take calibration camera is look-B input layer 3.
+	// vMix feed mode: the pre-first-Take calibration camera is look-B input layer 1 (DoubleBox FILL).
 	// The baseline INPUT object is priority 0 while:1, so the first Take on slot B
-	// wins by being a piece — but a first Take on slot A would leave layer 3 alive
+	// wins by being a piece — but a first Take on slot A would leave the calibration framing alive
 	// on B (and B is the baseline program input). Re-assert the static baseline
-	// layers {1: cam fullscreen, 2: feed} at priority 0: same layers, no layer 3.
+	// layers {1: cam fullscreen, 2: feed} at priority 0: same layers, camera back to fullscreen.
 	const calibrationInputObjects: TimelineBlueprintExt[] = []
 	const feedB = config ? getVmixLookFeedInput(config, 'B') : 0
 	const cameraInput = config ? getVmixCameraInput(config) : 0

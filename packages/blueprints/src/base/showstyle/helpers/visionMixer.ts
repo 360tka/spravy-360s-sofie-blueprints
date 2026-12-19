@@ -61,6 +61,13 @@ const VMIX_STINGER_BY_WIPE: ReadonlyArray<{ match: RegExp; stinger: TSR.VMixTran
 	{ match: /wipe_pocasie/i, stinger: TSR.VMixTransitionType.Stinger4 },
 ]
 
+/** True when a nonempty wipe file maps to a Stinger slot on purpose (plain `wipe` or a themed wipe_*). */
+export function isKnownWipeFile(wipeFile: string | undefined): boolean {
+	const name = (wipeFile ?? '').trim()
+	if (!name) return true
+	return VMIX_STINGER_BY_WIPE.some(({ match }) => match.test(name)) || /(^|[\\/])wipe(\.\w+)?$/i.test(name)
+}
+
 /** vMix input index of the composite look input for the slot (A or B). */
 export function getVmixLookInput(config: StudioConfig, slot: 'A' | 'B'): number {
 	return slot === 'A' ? config.vmixProgram.lookAInput : config.vmixProgram.lookBInput

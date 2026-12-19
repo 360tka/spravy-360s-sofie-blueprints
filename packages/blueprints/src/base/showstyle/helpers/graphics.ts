@@ -21,7 +21,7 @@ import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { getClipPlayerInput, parseClipVolume } from './clips.js'
-import { createCountupRevealPiece } from './countupReveal.js'
+import { createCountupRevealAdLib, createCountupRevealPiece } from './countupReveal.js'
 import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
 import { createVMixTimelineObjects } from './visionMixer.js'
 
@@ -987,8 +987,12 @@ export function parseGraphicsFromObjects(
 				.map((o) => parseGraphic(config, o, context)),
 		],
 		adLibPieces: graphicsObjects
-			.filter((o) => !!o.isAdlib && !isLogoBugObject(o))
-			.map((o, i) => parseAdlibGraphic(config, o, i, context)),
+			.filter((o) => !!o.isAdlib)
+			.flatMap((o, i) => {
+				if (!isLogoBugObject(o)) return [parseAdlibGraphic(config, o, i, context)]
+				// Manual Počítadlo; without a context it cannot be built, and the retired plain template is never used.
+				return context ? [createCountupRevealAdLib(context, config, o.id, i)] : []
+			}),
 	}
 }
 function getGraphicLifespan(sourceLayer: SourceLayer, object: GraphicObjectBase): PieceLifespan {

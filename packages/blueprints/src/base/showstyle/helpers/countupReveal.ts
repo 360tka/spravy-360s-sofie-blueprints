@@ -1,4 +1,10 @@
-import { IBlueprintPiece, ICommonContext, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
+import {
+	IBlueprintAdLibPiece,
+	IBlueprintPiece,
+	ICommonContext,
+	PieceLifespan,
+	TSR,
+} from '@sofie-automation/blueprints-integration'
 
 import { literal } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
@@ -172,15 +178,18 @@ function createCountupPiece(
 ): IBlueprintPiece {
 	const name = '360 countup'
 	const startMs = Math.max(0, options?.startMs ?? 0)
-	// Authored Počítadlo duration > 0: the counter ends at start + duration (piece
-	// ends WithinPart, template runs its CG STOP / out animation). Otherwise it
-	// stays until rundown end.
+	// Authored Počítadlo duration > 0: the counter ends at start + duration (the
+	// piece's enable.duration, template runs its CG STOP / out animation). The
+	// lifespan stays OutOnRundownEnd either way so a Take before that end does
+	// not kill the counter — Core keeps the infinite instance's start across
+	// parts, so the bounded interval survives Takes. Otherwise it stays until
+	// rundown end.
 	const durationMs = options?.durationMs !== undefined && options.durationMs > 0 ? options.durationMs : undefined
 	return literal<IBlueprintPiece>({
 		enable: durationMs !== undefined ? { start: 0, duration: Math.floor(startMs + durationMs) } : { start: 0 },
 		externalId: `${partExternalId}${COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX}`,
 		name,
-		lifespan: durationMs !== undefined ? PieceLifespan.WithinPart : PieceLifespan.OutOnRundownEnd,
+		lifespan: PieceLifespan.OutOnRundownEnd,
 		sourceLayerId: SourceLayer.Logo,
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Logo),
 		content: {
@@ -208,6 +217,37 @@ export function createCountupRevealPiece(
 	options?: { startMs?: number; durationMs?: number }
 ): IBlueprintPiece {
 	return createCountupPiece(context, config, partExternalId, 'reveal', options)
+}
+
+/**
+ * Manual-trigger Počítadlo (RE `logo-bug` with `adlib: true`): the same reveal
+ * template and ticks as the scheduled piece, started at the operator's trigger.
+ * Priority is raised above the scheduled copy so a manual start wins. Always
+ * OutOnRundownEnd; milestone seconds count from the trigger (no show-clock retime).
+ */
+export function createCountupRevealAdLib(
+	context: ICommonContext,
+	config: StudioConfig,
+	partExternalId: string,
+	index: number
+): IBlueprintAdLibPiece {
+	const piece = createCountupPiece(context, config, partExternalId, 'reveal')
+	return {
+		externalId: piece.externalId ?? `${partExternalId}${COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX}`,
+		name: piece.name,
+		lifespan: piece.lifespan,
+		sourceLayerId: piece.sourceLayerId,
+		outputLayerId: piece.outputLayerId,
+		content: {
+			timelineObjects: (piece.content.timelineObjects ?? []).map((obj) => ({
+				...obj,
+				priority: (obj.priority ?? 0) + 10,
+			})),
+		},
+		expectedPackages: piece.expectedPackages,
+		prerollDuration: piece.prerollDuration,
+		_rank: index,
+	}
 }
 
 function countupRevealOffsetMs(obj: CountupTemplateTimelineObject): number {

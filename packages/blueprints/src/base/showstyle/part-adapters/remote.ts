@@ -10,10 +10,11 @@ import { autoNextFromRe } from '../helpers/autoNext.js'
 import { parseClipsFromObjects, parseLayeredVideosFromObjects } from '../helpers/clips.js'
 import { parseConfig } from '../helpers/config.js'
 import { parseGraphicsFromObjects } from '../helpers/graphics.js'
-import { finalizeHypercomposedPart, LookSlot } from '../helpers/pgmLook.js'
+import { finalizeHypercomposedPart, LookSlot, partHasLookMedia } from '../helpers/pgmLook.js'
 import { createScriptPiece } from '../helpers/script.js'
 import { getSourceInfoFromRaw } from '../helpers/sources.js'
 import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
+import { createPgmCameraTimelineObjects } from './camera.js'
 
 /** Generate a REMOTE part — remote guest input peeked on the last claimed look slot. */
 export function generateRemotePart(
@@ -65,6 +66,16 @@ export function generateRemotePart(
 	if (layeredVideos.length) pieces.push(...layeredVideos)
 
 	const clips = parseClipsFromObjects(context, config, part.objects)
+
+	// Look graphics (L3D / clip / ILU on the look channel) need the look input on PGM:
+	// compose the guest input beneath them as look-input layer 1 instead of cutting
+	// straight to the guest. Without look graphics the direct guest cut stays.
+	if (sourceInfo.input > 0 && partHasLookMedia(pieces, lookSlot)) {
+		cameraPiece.content.timelineObjects = [
+			...(cameraPiece.content.timelineObjects ?? []),
+			...createPgmCameraTimelineObjects(config, 'fullscreen', lookSlot, sourceInfo.input),
+		]
+	}
 
 	const expectedDuration = part.payload.duration > 0 ? part.payload.duration : undefined
 	const result: BlueprintResultPart = {

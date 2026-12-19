@@ -37,10 +37,12 @@ export function partUsesDoubleBoxCamera(part: PartProps<CameraProps>): boolean {
 export function createPgmCameraTimelineObjects(
 	config: StudioConfig,
 	mode: 'fullscreen' | 'doublebox',
-	lookSlot: LookSlot = 'A'
+	lookSlot: LookSlot = 'A',
+	/** The part's authored Camera input (vMix input number); studio camera when absent. */
+	authoredCameraInput?: number
 ): TimelineBlueprintExt[] {
 	const fill = mode === 'fullscreen' ? { ...PGM_FULLSCREEN_CAMERA_FILL } : { ...PGM_DOUBLEBOX_CAMERA_FILL }
-	return createVMixLookCameraTimelineObjects(config, fill, undefined, lookSlot)
+	return createVMixLookCameraTimelineObjects(config, fill, undefined, lookSlot, authoredCameraInput)
 }
 
 /** Generate a CAM part — fullscreen or DoubleBox look camera (+guest overlay) on the claimed slot. */
@@ -71,7 +73,12 @@ export function generateCameraPart(
 		content: {
 			timelineObjects: [
 				...createVMixTimelineObjects(sourceInfo.input),
-				...createPgmCameraTimelineObjects(config, doubleBox ? 'doublebox' : 'fullscreen', lookSlot),
+				...createPgmCameraTimelineObjects(
+					config,
+					doubleBox ? 'doublebox' : 'fullscreen',
+					lookSlot,
+					sourceInfo.input
+				),
 				audioTlObj,
 			],
 		},

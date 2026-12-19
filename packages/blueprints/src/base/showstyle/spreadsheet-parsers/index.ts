@@ -20,6 +20,13 @@ function hasCameraPiece(part: SpreadsheetIngestPart): boolean {
 function parseSpreadsheetPart(partPayload: SpreadsheetIngestPart): PartProps<AllProps> {
 	const partType = partPayload.type ?? ''
 
+	if (/titles?/i.test(partType)) {
+		// The Titles adapter (opener VT + audio bed) was removed with the Caspar-switched path.
+		return createInvalidProps(
+			t('Titles parts are no longer supported — use a VT part for the opener and a bed piece for the audio'),
+			partPayload
+		)
+	}
 	if (partType.match(/ilu/i)) {
 		return hasCameraPiece(partPayload) ? parseCamera(partPayload) : parseGfx(partPayload)
 	}

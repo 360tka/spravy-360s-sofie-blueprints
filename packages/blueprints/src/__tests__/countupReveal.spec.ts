@@ -103,7 +103,7 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 			createLookSlotSequence()
 		)
 		const [reveal] = revealPieces(generated.parts[0].pieces)
-		expect(reveal.lifespan).toBe(PieceLifespan.WithinPart)
+		expect(reveal.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		expect(reveal.enable).toEqual({ start: 0, duration: 20_000 })
 	})
 
@@ -113,7 +113,7 @@ describe('countup reveal — editorial Počítadlo piece', () => {
 			startMs: 5000,
 			durationMs: 10_000,
 		})
-		expect(reveal.lifespan).toBe(PieceLifespan.WithinPart)
+		expect(reveal.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		expect(reveal.enable).toEqual({ start: 0, duration: 15_000 })
 		const tickObjs = (reveal.content.timelineObjects ?? []).filter(
 			(o) => (o.content as TSR.TimelineContentCCGMedia).type === TSR.TimelineContentTypeCasparCg.MEDIA
