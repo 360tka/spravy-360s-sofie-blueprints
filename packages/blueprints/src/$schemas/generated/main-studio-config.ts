@@ -84,6 +84,18 @@ export interface HypercomposedChannels {
 	bgChannelB?: number
 	lookPrerollMs?: number
 	debugChannelLabels?: boolean
+	/**
+	 * Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.
+	 */
+	camIngestChannel?: number
+	/**
+	 * Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.
+	 */
+	pgmCameraProducer?: string
+	/**
+	 * Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.
+	 */
+	pgmCameraVideoFilter?: string
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema definition

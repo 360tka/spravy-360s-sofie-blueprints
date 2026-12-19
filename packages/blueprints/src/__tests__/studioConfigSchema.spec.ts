@@ -83,8 +83,10 @@ describe('studioConfigSchema (dereferenced manifest schema)', () => {
 		expect(keys).toEqual(
 			expect.arrayContaining(['ledChannel', 'pgmChannel', 'bgChannelA', 'bgChannelB', 'lookPrerollMs'])
 		)
-		for (const removed of ['camIngestChannel', 'pgmCameraProducer', 'pgmCameraVideoFilter']) {
-			expect(keys).not.toContain(removed)
+		// Legacy Caspar-switched keys stay accepted (so existing studio configs still validate) but are ignored.
+		for (const legacy of ['camIngestChannel', 'pgmCameraProducer', 'pgmCameraVideoFilter']) {
+			const prop = (hypercomposed.properties as JsonSchemaObject)[legacy] as JsonSchemaObject
+			expect(prop.description).toMatch(/^Deprecated: ignored/)
 		}
 	})
 

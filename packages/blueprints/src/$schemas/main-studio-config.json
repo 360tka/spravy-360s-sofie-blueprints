@@ -145,7 +145,26 @@
 							"type": "boolean",
 							"default": false,
 							"ui:title": "Debug channel labels",
-							"ui:description": "Testing only: burn-in labels on layer 990 of each Caspar channel (1. LED / 2. PGM / 3. DoubleBox / 4. Full) via gfx/debug-channel-label. Copy the megarepo template into Caspar template-path before enabling."
+							"ui:description": "Testing only: burn-in labels on layer 990 of each Caspar channel numbered with the resolved channels (default 1. LED / 4. PGM / 2. DoubleBox / 3. Full) via gfx/debug-channel-label. Copy the megarepo template into Caspar template-path before enabling."
+						},
+						"camIngestChannel": {
+							"type": "integer",
+							"minimum": 1,
+							"description": "Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.",
+							"ui:title": "camIngestChannel (deprecated, ignored)",
+							"ui:description": "Ignored. Kept only so existing studio configs still validate; safe to delete."
+						},
+						"pgmCameraProducer": {
+							"type": "string",
+							"description": "Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.",
+							"ui:title": "pgmCameraProducer (deprecated, ignored)",
+							"ui:description": "Ignored. Kept only so existing studio configs still validate; safe to delete."
+						},
+						"pgmCameraVideoFilter": {
+							"type": "string",
+							"description": "Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.",
+							"ui:title": "pgmCameraVideoFilter (deprecated, ignored)",
+							"ui:description": "Ignored. Kept only so existing studio configs still validate; safe to delete."
 						}
 					},
 					"required": [],
