@@ -1,4 +1,10 @@
-import { BlueprintResultPart, IBlueprintPiece, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
+import {
+	BlueprintResultPart,
+	IBlueprintPiece,
+	IUserNotesContext,
+	PieceLifespan,
+	TSR,
+} from '@sofie-automation/blueprints-integration'
 
 import { VmixInputConfig } from '../../../$schemas/generated/main-studio-config.js'
 import { PartContext } from '../../../common/context.js'
@@ -133,7 +139,15 @@ export function generateDVEPart(context: PartContext, part: PartProps<DVEProps>)
 	if (graphics.pieces) pieces.push(...graphics.pieces)
 
 	const layeredVideos = parseLayeredVideosFromObjects(context, config, part.objects)
-	if (layeredVideos.length) pieces.push(...layeredVideos)
+	// The DVE part programs the multiview input directly (no look slot, no stinger), so a
+	// wipe here would mute Host/Playback with no visual transition. Drop it (and its mutes).
+	const nonWipeVideos = layeredVideos.filter((piece) => piece.sourceLayerId !== (SourceLayer.PgmWipe as string))
+	if (nonWipeVideos.length !== layeredVideos.length) {
+		;(context as Partial<IUserNotesContext>).notifyUserWarning?.(
+			'Wipes on DVE parts are not supported under vMix (no stinger fires) — the wipe was ignored. Use a separate Take.'
+		)
+	}
+	if (nonWipeVideos.length) pieces.push(...nonWipeVideos)
 
 	const clips = parseClipsFromObjects(context, config, part.objects)
 	const expectedDuration = part.payload.duration > 0 ? part.payload.duration : undefined
