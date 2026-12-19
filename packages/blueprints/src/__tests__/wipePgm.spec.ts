@@ -664,13 +664,14 @@ describe('wiped Take with unchanged vMix program input', () => {
 		return { result, wipeMutes, wipeWarnings }
 	}
 
-	it('warns and drops the wipe mutes when two consecutive Takes program the same raw input', () => {
+	it('warns but keeps the canonical wipe mutes when two consecutive Takes program the same raw input', () => {
 		const { wipeMutes, wipeWarnings } = generate([gfxPart('a'), gfxPart('b')])
-		// First Take has no prior program in the segment — unaffected.
+		// Mutes stay in the generated part — onSetAsNext decides from the real transition.
 		expect(wipeMutes(0).length).toBeGreaterThan(0)
-		expect(wipeMutes(1)).toHaveLength(0)
+		expect(wipeMutes(1).length).toBeGreaterThan(0)
 		expect(wipeWarnings).toHaveLength(1)
 		expect(wipeWarnings[0]).toContain('"b"')
+		expect(wipeWarnings[0]).toContain('taken from "a"')
 	})
 
 	it('leaves a look to camera wiped Take untouched', () => {

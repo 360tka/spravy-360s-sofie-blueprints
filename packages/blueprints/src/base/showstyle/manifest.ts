@@ -35,6 +35,7 @@ import {
 	armIdleLookPreviewForNext,
 	armLastHeadlineHoldForNext,
 	ensureNextWipeUsesIdleLookSlot,
+	syncWipeMutesForTransition,
 } from './helpers/pgmLook.js'
 import {
 	createVmixRecordingPiece,
@@ -246,6 +247,8 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 		// A wiped take must change the vMix PROGRAM input; repair segment-scoped
 		// A/B mistakes before the preview arm reads the next part's slot.
 		await ensureNextWipeUsesIdleLookSlot(context, config)
+		// Same-input wiped Take: no stinger airs, so drop (or restore) its mutes.
+		await syncWipeMutesForTransition(context, config)
 		// Arm the on-air part's dormant preview piece with the actual next
 		// part's look media — follows re-nexts and crosses segment boundaries.
 		await armIdleLookPreviewForNext(context, config)

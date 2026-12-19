@@ -17,7 +17,7 @@ import { PartContext } from '../../../common/context.js'
 import { SomeObject } from '../../../common/definitions/objects.js'
 import { literal, t } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
-import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../../studio/layers.js'
+import { CasparCGLayers, VMixLayers } from '../../studio/layers.js'
 import { BlueprintUserOperationTypes } from '../../studio/userEditOperations/types.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import {
@@ -585,37 +585,30 @@ export function generateParts(
 		}
 	}
 
-	// A wiped Take whose PROGRAM input equals the previous on-air part's (two
-	// graphics-only Takes → both raw camera) makes TSR send no transition, so
-	// no stinger airs. Its wipe-tied mutes would still run — drop them so the
-	// audio is not muted without a visual. Segment-local: a first part cannot
-	// see the previous segment's program.
+	// Editorial warning only: a wiped Take whose PROGRAM input equals the previous
+	// part's (two graphics-only Takes → both raw camera) makes TSR send no
+	// transition, so no stinger airs when taken in order. The wipe's mutes are NOT
+	// stripped here — generation follows editorial order, not the actual
+	// transition; `onSetAsNext` (syncWipeMutesForTransition) decides at runtime.
+	// Segment-local: a first part cannot see the previous segment's program.
 	let previousProgramInput: number | undefined
+	let previousTitle: string | undefined
 	for (let i = 0; i < parts.length; i++) {
 		const generated = parts[i]
 		if (generated.part.invalid || generated.part.floated) continue
 		const programInput = findVmixProgramInput(generated.pieces)
-		const wipePieces = generated.pieces.filter((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+		const hasWipe = generated.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
 		const isLookInput =
 			programInput !== undefined &&
 			(programInput === getVmixLookInput(studioConfig, 'A') ||
 				programInput === getVmixLookInput(studioConfig, 'B'))
-		if (
-			wipePieces.length > 0 &&
-			programInput !== undefined &&
-			programInput === previousProgramInput &&
-			!isLookInput
-		) {
+		if (hasWipe && programInput !== undefined && programInput === previousProgramInput && !isLookInput) {
 			;(context as Partial<IUserNotesContext>).notifyUserWarning?.(
-				`Wipe on "${generated.part.title}" will not fire: the vMix program input does not change from the previous part (no look media on either). Its wipe audio cues were removed.`
+				`Wipe on "${generated.part.title}" will not fire when taken from ${previousTitle ?? 'the previous part'}, which uses the same input (no look media on either).`
 			)
-			for (const wipePiece of wipePieces) {
-				wipePiece.content.timelineObjects = (wipePiece.content.timelineObjects ?? []).filter(
-					(obj) => String(obj.layer) !== (SisyfosLayers.ForceMute as string)
-				)
-			}
 		}
 		previousProgramInput = programInput ?? previousProgramInput
+		previousTitle = programInput !== undefined ? `"${generated.part.title}"` : previousTitle
 	}
 
 	// Zoom pieces are attached after finalize — shift them to the picture cut

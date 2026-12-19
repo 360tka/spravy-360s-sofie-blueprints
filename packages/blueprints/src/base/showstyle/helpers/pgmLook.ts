@@ -2639,6 +2639,74 @@ export async function ensureNextWipeUsesIdleLookSlot(
 	return true
 }
 
+const WIPE_MUTES_STASH = 'wipeMutesStash'
+
+/**
+ * Runtime half of the same-input wipe check. TSR sends no transition when a
+ * wiped Take keeps the vMix PROGRAM input, so the stinger never airs — and the
+ * wipe's Sisyfos ForceMute window would mute audio with no visual. Generation
+ * only knows editorial order; here the actual current to next transition decides.
+ * Equal input (and not a look input, which the slot repair handles): move the
+ * ForceMute objects into a stash on the wipe piece and drop them from the
+ * timeline. Otherwise (different input, no current part, re-next) restore them.
+ * Idempotent across repeated onSetAsNext runs.
+ */
+export async function syncWipeMutesForTransition(
+	context: Pick<IOnSetAsNextContext, 'getPartInstance' | 'getPieceInstances' | 'updatePieceInstance'>,
+	config: StudioConfig
+): Promise<void> {
+	const [currentPartInstance, nextPartInstance] = await Promise.all([
+		context.getPartInstance('current'),
+		context.getPartInstance('next'),
+	])
+	if (!nextPartInstance) return
+	const [currentPieceInstances, nextPieceInstances] = await Promise.all([
+		context.getPieceInstances('current'),
+		context.getPieceInstances('next'),
+	])
+	const wipeInstances = nextPieceInstances.filter(
+		(instance) =>
+			!instance.infinite?.fromPreviousPart && instance.piece.sourceLayerId === (SourceLayer.PgmWipe as string)
+	)
+	if (!wipeInstances.length) return
+
+	const currentInput = currentPartInstance
+		? vmixProgramInputForPieces(currentPieceInstances.map((instance) => instance.piece))
+		: undefined
+	const nextInput = vmixProgramInputForPieces(nextPieceInstances.map((instance) => instance.piece))
+	const isLookInput = nextInput === getVmixLookInput(config, 'A') || nextInput === getVmixLookInput(config, 'B')
+	const suppress = currentInput !== undefined && nextInput !== undefined && currentInput === nextInput && !isLookInput
+
+	type Objects = NonNullable<IBlueprintPiece['content']['timelineObjects']>
+	type StashedContent = IBlueprintPiece['content'] & { [WIPE_MUTES_STASH]?: Objects }
+	const isMute = (obj: { layer: unknown }): boolean => String(obj.layer) === (SisyfosLayers.ForceMute as string)
+
+	for (const instance of wipeInstances) {
+		const content = instance.piece.content as StashedContent
+		const stash = content[WIPE_MUTES_STASH]
+		const objects = content.timelineObjects ?? []
+		if (suppress && stash === undefined) {
+			const mutes = objects.filter(isMute)
+			if (!mutes.length) continue
+			await context.updatePieceInstance(instance._id, {
+				content: {
+					...content,
+					timelineObjects: objects.filter((obj) => !isMute(obj)),
+					[WIPE_MUTES_STASH]: mutes,
+				} as StashedContent,
+			})
+		} else if (!suppress && stash !== undefined) {
+			await context.updatePieceInstance(instance._id, {
+				content: {
+					...content,
+					timelineObjects: [...objects, ...stash],
+					[WIPE_MUTES_STASH]: undefined,
+				} as StashedContent,
+			})
+		}
+	}
+}
+
 /**
  * Paused **foreground** preview of the next part's clip / ILU / `db_loop` on the
  * off-air look channel — the runtime half. Sofie lookahead can only arm nextUp
