@@ -106,15 +106,15 @@ jobs:
         env:
           CI: true
 
-  publish-docs:
-    name: Publish Docs
+  build-docs:
+    name: Build Docs
     runs-on:
       group: sofie
     continue-on-error: true
     timeout-minutes: 15
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
@@ -139,11 +139,37 @@ jobs:
           yarn build
         env:
           CI: true
+      - name: Upload docs build
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-build
+          path: packages/docs/build
+          if-no-files-found: error
+          retention-days: 1
+
+  # Separate job so dependency install and build code never runs with a contents: write token.
+  publish-docs:
+    name: Publish Docs
+    runs-on:
+      group: sofie
+    continue-on-error: true
+    timeout-minutes: 15
+    needs: build-docs
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download docs build
+        uses: actions/download-artifact@v8
+        with:
+          name: docs-build
+          # runner.temp is emptied per job; the self-hosted workspace is not
+          path: ${{ runner.temp }}/docs-build
       - name: Publish
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./packages/docs/build
+          publish_dir: ${{ runner.temp }}/docs-build
           force_orphan: true
 
   build-deploy-image:
