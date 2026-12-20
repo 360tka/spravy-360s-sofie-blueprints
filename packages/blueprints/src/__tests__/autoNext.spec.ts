@@ -9,18 +9,15 @@ import {
 	PartProps,
 	PartType,
 	RemoteProps,
-	TitlesProps,
 	VOProps,
 	VTProps,
 } from '../base/showstyle/definitions/index.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateDVEPart } from '../base/showstyle/part-adapters/dve.js'
 import { generateGfxPart } from '../base/showstyle/part-adapters/gfx.js'
 import { generateIntroPart } from '../base/showstyle/part-adapters/intro.js'
 import { generateLayeredVideoPart } from '../base/showstyle/part-adapters/layeredVideo.js'
 import { generateRemotePart } from '../base/showstyle/part-adapters/remote.js'
-import { generateOpenerPart } from '../base/showstyle/part-adapters/titles.js'
 import { generateVOPart } from '../base/showstyle/part-adapters/vo.js'
 import { generateVTPart } from '../base/showstyle/part-adapters/vt.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
@@ -245,11 +242,11 @@ describe('RE autoNext is the source of truth', () => {
 			},
 			objects: [],
 		}
-		expect(generateCameraPart(ctx(), cam, createCountupRevealClaim()).part.autoNext).toBe(false)
+		expect(generateCameraPart(ctx(), cam).part.autoNext).toBe(false)
 		cam.payload.autoNext = true
-		expect(generateCameraPart(ctx(), cam, createCountupRevealClaim()).part.autoNext).toBe(true)
+		expect(generateCameraPart(ctx(), cam).part.autoNext).toBe(true)
 		cam.payload.duration = 0
-		expect(generateCameraPart(ctx(), cam, createCountupRevealClaim()).part.autoNext).toBe(false)
+		expect(generateCameraPart(ctx(), cam).part.autoNext).toBe(false)
 
 		const rem: PartProps<RemoteProps> = {
 			type: PartType.Remote,
@@ -345,7 +342,7 @@ describe('RE autoNext is the source of truth', () => {
 		expect(withRe.part.publicData).toBeUndefined()
 	})
 
-	it('Intro / titles force AUTO when a duration is present', () => {
+	it('Intro forces AUTO when a duration is present', () => {
 		const intro: PartProps<IntroProps> = {
 			type: PartType.Intro,
 			rawType: 'Intro',
@@ -361,19 +358,6 @@ describe('RE autoNext is the source of truth', () => {
 		const introResult = generateIntroPart(ctx(), intro)
 		expect(introResult.part.autoNext).toBe(true)
 		expect(introResult.part.publicData).toEqual({ autoNextSource: 'blueprint' })
-
-		const titles: PartProps<TitlesProps> = {
-			type: PartType.Titles,
-			rawType: 'Titles',
-			rawTitle: 'Titles',
-			payload: { externalId: 'opener', name: 'Titles', duration: 4000, variant: 'default' },
-			objects: [],
-		}
-		const titlesResult = generateOpenerPart(ctx(), titles)
-		expect(titlesResult.part.autoNext).toBe(true)
-		expect(titlesResult.part.publicData).toEqual({ autoNextSource: 'blueprint' })
-		titles.payload.duration = 0
-		expect(generateOpenerPart(ctx(), titles).part.autoNext).toBe(false)
 	})
 
 	it('syncIngestUpdateToPartInstance copies autoNext and expectedDuration', () => {

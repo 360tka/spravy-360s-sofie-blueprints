@@ -1,5 +1,4 @@
 import {
-	ExpectedPackage,
 	IBlueprintAdLibPiece,
 	IBlueprintPart,
 	IBlueprintPiece,
@@ -8,6 +7,7 @@ import {
 	ICommonContext,
 	IOnSetAsNextContext,
 	ITranslatableMessage,
+	IUserNotesContext,
 	PieceLifespan,
 	TSR,
 } from '@sofie-automation/blueprints-integration'
@@ -26,15 +26,12 @@ import { getWipeForceMuteChannels } from './backgroundMusic.js'
 import {
 	applyCrossSlotWipeAirCutBias,
 	DEFAULT_WIPE_DURATION_MS,
-	DEFAULT_WIPE_PREROLL_MS,
 	earliestOutroOffsetMs,
 	getVideoPlayLayer,
-	isPgmWipeEffectsLayer,
 	isWipePocasieFile,
 	layeredCopyPreferenceScore,
 	normalizeLayeredVideoFileName,
 	partHasOutroOverlay,
-	pgmWipeEffectsLayerForFile,
 	resolveWipeAirCutMs,
 	resolveWipeDurationMs,
 	WIPE_FRAME_MS,
@@ -49,14 +46,14 @@ import {
 	LAST_HEADLINE_HOLD_PIECE_SUFFIX,
 	partHasIluZaverObject,
 } from './graphics.js'
-import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
-import { createLookCameraClearTimelineObject, createVMixLookCameraTimelineObjects } from './pgmCamera.js'
+import { toCasparPlayPath } from './mediaPackages.js'
+import { createLookCameraClearTimelineObject } from './pgmCamera.js'
 import {
 	createVMixTakeTimelineObjects,
 	getVmixCameraInput,
 	getVmixLookFeedInput,
 	getVmixLookInput,
-	usesVmixProgram,
+	isKnownWipeFile,
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
 	vmixOutgoingOffAirMs,
@@ -106,16 +103,13 @@ export const LOOK_ILU_HARD_CUT_CLEAR_MS = 380
 
 /**
  * Same-slot / cross-slot hard cuts: delay incoming look PLAY (and cross-slot
- * `route://` flip) by this many ms so previous keepalive can cover Caspar's
+ * vMix program cut) by this many ms so previous keepalive can cover Caspar's
  * cold-PLAY seam. Two frames @50fps.
  *
  * Must stay **strictly less** than {@link LOOK_HARD_CUT_KEEPALIVE_MS} — abutting
  * delay===keepalive (#120) still flashed black when incoming PLAY lagged a frame.
  */
 export const LOOK_HARD_CUT_INCOMING_DELAY_MS = WIPE_FRAME_MS * 2
-
-/** CUT hold on PGM route PLAYs; covers the stale frames queued by the lookahead LOADBG. */
-export const LOOK_ROUTE_STALE_FRAME_HOLD_MS = WIPE_FRAME_MS * 3
 
 /**
  * @deprecated Prefer {@link LOOK_HARD_CUT_INCOMING_DELAY_MS} / {@link LOOK_HARD_CUT_KEEPALIVE_MS}.
@@ -127,12 +121,12 @@ export const LOOK_HARD_CUT_OVERLAP_MS = LOOK_HARD_CUT_INCOMING_DELAY_MS
  * Floor for Caspar cold PLAY→first-frame on look clips after LOAD/PAUSE is not
  * available (same-slot hard cuts). Operator Caspar logs (2026-09-28): Latency
  * 4–14 frames @50fps on SYN/ILU. Keepalive must cover delay + this floor or
- * baseline Full `loops/bg_loop` fills the hole on `route://4`.
+ * the look feed shows a black hole at the vMix program cut.
  */
 export const LOOK_HARD_CUT_CASPAR_LATENCY_MS = WIPE_FRAME_MS * 14
 
 /**
- * Extra frames past the Caspar latency floor before cross-slot `route://` flips.
+ * Extra frames past the Caspar latency floor before cross-slot vMix program cuts.
  * Abutting first-frame === route (#120/#122) still blinked black when Latency hit
  * the 14f ceiling after hot-PLAY at {@link LOOK_HARD_CUT_INCOMING_DELAY_MS}.
  * Capture audit (DB/ILU TARABA → SYN CLUSTER KOLIKOVA): +1f headroom removed the
@@ -145,7 +139,7 @@ export const LOOK_HARD_CUT_ROUTE_HEADROOM_MS = WIPE_FRAME_MS * 4
 /**
  * Hold previous look MEDIA this long into the next hard-cut Take.
  * delay + Caspar latency floor + route headroom so same-slot cold PLAY / cross-slot
- * hot-PLAY cannot open a seam filled by baseline `bg_loop` or black.
+ * hot-PLAY cannot open a black seam.
  * Cross-slot idle looks use {@link applyHardCutIdleLookHotCue} instead (LOADBG).
  */
 export const LOOK_HARD_CUT_KEEPALIVE_MS =
@@ -165,7 +159,7 @@ export const LOOK_HARD_CUT_POSTROLL_MS = LOOK_ILU_HARD_CUT_CLEAR_MS + LOOK_HARD_
  * GABIKA AVIZO→FERENCAK needed ~2f lead (#123); ESTOK→cifare still showed the cut
  * **3f too late** under that lead — raise to **5f** so cold-PLAY first frame meets
  * cover. Cover window is 4f @50fps (Resolve source frames 19–20), so a take that
- * only needed 2f stays inside cover. Wipe overlay / PGM route keep the full air cut.
+ * only needed 2f stays inside cover. The vMix stinger / program cut keep the full air cut.
  * Leave-weather Full→ZAVER skips this lead (see {@link LEAVE_WEATHER_WIPE_AIR_CUT_LAG_MS}).
  */
 export const SAME_SLOT_WIPE_AIR_CUT_LEAD_MS = WIPE_FRAME_MS * 5
@@ -280,20 +274,6 @@ const VMIX_LOOK_COMPOSE_MEDIA_LAYERS = new Set<string>([
 	LOOK_B_LAYERS.doubleBoxLoop,
 ])
 
-/** Sofie layers for the dual always-live PGM routes (A=bgA, B=bgB). */
-export const PGM_ROUTE_LAYERS = {
-	A: CasparCGLayers.CasparCGPgmRouteA,
-	B: CasparCGLayers.CasparCGPgmRoute,
-} as const
-
-export function isPgmRouteLayer(layer: string): boolean {
-	return layer === (PGM_ROUTE_LAYERS.A as string) || layer === (PGM_ROUTE_LAYERS.B as string)
-}
-
-export function isHypercomposedStudio(config: StudioConfig): boolean {
-	return Boolean(config.casparcg.hypercomposed)
-}
-
 /**
  * Preferred physical slot for a look kind (docs / baseline underlay only).
  * Live Takes **ping-pong** via {@link resolveLookSlotForPart} so every on-air
@@ -325,16 +305,16 @@ export function isDoubleBoxLook(rawType: string | undefined, objects: SomeObject
 }
 
 /**
- * Tracks the last on-air look slot so non-look parts (Remote / Titles / DVE) can
+ * Tracks the last on-air look slot so non-look parts (Remote / DVE) can
  * peek a stable underlay. Look-bearing Takes claim the **idle** opposite of peek
- * (ping-pong) so compose MEDIA always LOADBGs off-air before `route://` flips.
+ * (ping-pong) so compose MEDIA always LOADBGs off-air before the vMix program cut.
  */
 export interface LookSlotSequence {
 	/** Remember the slot used by the latest look-bearing (or intro) part. */
 	claim(slot: LookSlot): LookSlot
 	/** Claim the idle channel (opposite of {@link peek}). */
 	claimIdle(): LookSlot
-	/** Last claimed slot, or `'B'` (baseline PGM `route://4`) if none yet — does not change state. */
+	/** Last claimed slot, or `'B'` (baseline on-air look) if none yet — does not change state. */
 	peek(): LookSlot
 	/** True after at least one look-bearing / intro claim this generation. */
 	hasClaimed(): boolean
@@ -356,7 +336,7 @@ export function createLookSlotSequence(): LookSlotSequence {
 			return idle
 		},
 		peek(): LookSlot {
-			// Default B — baseline PGM is `route://4`; first look-bearing claims idle A.
+			// Default B — the baseline on-air look is B; first look-bearing claims idle A.
 			return last ?? 'B'
 		},
 		hasClaimed(): boolean {
@@ -476,27 +456,6 @@ export function remapLookLayers(pieces: IBlueprintPieceGeneric[], slot: LookSlot
 	}
 }
 
-/** True when a look piece still opens native live capture (should not happen after ch5 ingest). */
-function isLiveCameraProducerFile(file: unknown): boolean {
-	if (typeof file !== 'string') return false
-	const lower = file.toLowerCase().trim()
-	return lower.startsWith('dshow://') || lower.startsWith('v4l2://') || lower.startsWith('decklink://')
-}
-
-function isLiveCameraTimelineContent(content: { type?: string; file?: unknown; inputType?: string }): boolean {
-	if (content?.type === TSR.TimelineContentTypeCasparCg.INPUT && content.inputType === 'decklink') {
-		return true
-	}
-	return content?.type === TSR.TimelineContentTypeCasparCg.MEDIA && isLiveCameraProducerFile(content.file)
-}
-
-function pieceUsesLiveCameraProducer(piece: IBlueprintPiece): boolean {
-	return (piece.content.timelineObjects ?? []).some((obj) => {
-		const content = obj.content as { type?: string; file?: unknown; inputType?: string }
-		return isLiveCameraTimelineContent(content)
-	})
-}
-
 function applyLookPreroll(pieces: IBlueprintPiece[], prerollMs: number): void {
 	if (prerollMs <= 0) return
 
@@ -542,17 +501,6 @@ function applyLookPreroll(pieces: IBlueprintPiece[], prerollMs: number): void {
 			)
 		})
 		if (hasEditorialLookMedia) continue
-		// Look CAM is MEDIA route://5 — same Sofie hold risk on wiped DB Takes.
-		const hasLookRouteCamera = objs.some((obj) => {
-			const layer = String(obj.layer)
-			if (layer !== (LOOK_A_LAYERS.camera as string) && layer !== (LOOK_B_LAYERS.camera as string)) return false
-			const content = obj.content as { type?: string; file?: string }
-			return isCasparMedia(content) && typeof content.file === 'string' && content.file.startsWith('route://')
-		})
-		if (hasLookRouteCamera) continue
-		// Native DeckLink/dshow must not LOADBG on look layers (ingest helper owns the device).
-		// Look CAM is normally MEDIA route://5 — safe to preroll; skip only if a piece still has INPUT.
-		if (pieceUsesLiveCameraProducer(piece)) continue
 		piece.prerollDuration = Math.max(piece.prerollDuration ?? 0, prerollMs)
 	}
 }
@@ -588,14 +536,14 @@ function delayHardCutLookMedia(pieces: IBlueprintPiece[], delayMs: number): void
 
 /**
  * Cross-slot hard cut onto the **idle** look channel: LOAD/PAUSE compose MEDIA from
- * Take, then hot PLAY at `playAtMs`. The PGM `route://` flip is delayed separately
+ * Take, then hot PLAY at `playAtMs`. The vMix program cut is delayed separately
  * (see {@link LOOK_HARD_CUT_KEEPALIVE_MS}) so the first frame is ready before PGM
- * leaves the previous channel — otherwise baseline Full `loops/bg_loop` (or black)
+ * leaves the previous channel — otherwise black
  * flashes for Caspar Latency 4–14f.
  *
  * Same pattern as wiped {@link applyL3dTakeOffsets} `preloadIdleLookMedia`. Skips
  * EMPTY, L3D templates, and continuous `db_loop`. Preserves editorial `seek` on
- * clips; defaults to 0 only when unset. Look CAM `route://5` is unchanged (no seek).
+ * clips; defaults to 0 only when unset. Look CAM input is unchanged (no seek).
  */
 function applyHardCutIdleLookHotCue(pieces: IBlueprintPiece[], playAtMs: number): void {
 	if (playAtMs < 0) return
@@ -611,11 +559,6 @@ function applyHardCutIdleLookHotCue(pieces: IBlueprintPiece[], playAtMs: number)
 			) {
 				continue
 			}
-			const isRoute = typeof content.file === 'string' && content.file.startsWith('route://')
-			if (isRoute) {
-				applyCasparHotPlayCue(obj as TimelineBlueprintExt, playAtMs)
-				continue
-			}
 			const seekMs = typeof content.seek === 'number' && Number.isFinite(content.seek) ? content.seek : 0
 			applyCasparHotPlayCue(obj as TimelineBlueprintExt, playAtMs, { seekMs })
 		}
@@ -623,211 +566,15 @@ function applyHardCutIdleLookHotCue(pieces: IBlueprintPiece[], playAtMs: number)
 }
 
 /**
- * Full-channel underlay as MEDIA `route://N` (not TSR ROUTE).
- * casparcg-state `setDefaultValue` coerces ROUTE `layer` null/undefined → 0, so AMCP
- * becomes `route://N-0` (empty layer → black PGM) instead of the full mix `route://N`.
- */
-export function createFullChannelRouteContent(
-	channel: number,
-	mixer?: TSR.Mixer,
-	/** Hard cuts only: CUT hold (ms) that drains stale frames queued in the LOADBG'd route. */
-	cutHoldMs: number = 0
-): TSR.TimelineContentCCGMedia {
-	return {
-		deviceType: TSR.DeviceType.CASPARCG,
-		type: TSR.TimelineContentTypeCasparCg.MEDIA,
-		file: `route://${channel}`,
-		noStarttime: true,
-		...(mixer ? { mixer } : {}),
-		...(cutHoldMs > 0 ? { transitions: { inTransition: { type: TSR.Transition.CUT, duration: cutHoldMs } } } : {}),
-	}
-}
-
-/** Parse `route://3` / `route://3-0` style MEDIA files back to the Caspar channel. */
-export function parseRouteMediaChannel(file: unknown): number | undefined {
-	if (typeof file !== 'string') return undefined
-	const match = /^route:\/\/(\d+)(?:-\d+)?$/i.exec(file.trim())
-	if (!match) return undefined
-	return Number(match[1])
-}
-
-/** Mixer for a dual PGM route layer — visible carries picture + audio. */
-function pgmRouteMixer(visible: boolean): TSR.Mixer {
-	return {
-		opacity: visible ? 1 : 0,
-		volume: visible ? 1 : 0,
-	}
-}
-
-/**
- * Default (flag-off) path — dual always-live PGM routes: layer A always `route://bgA`,
- * layer B always `route://bgB`. A cut enables the target first (opacity/volume 1),
- * then disables the other — never re-PLAYs a route producer (Caspar black-frame race
- * on channel 2).
- *
- * Until `routeStartMs`, the previous slot stays visible so wiped Takes keep the old
- * look under the sting; at `routeStartMs` the mixer swaps under cover.
- */
-export function createPgmRouteTimelineObjects(
-	config: StudioConfig,
-	slot: LookSlot,
-	options?: { routeStartMs?: number; previousSlot?: LookSlot }
-): TimelineBlueprintExt<TSR.TimelineContentCCGMedia>[] {
-	return createDualRouteTimelineObjects(config, slot, options)
-}
-
-function createDualRouteTimelineObjects(
-	config: StudioConfig,
-	slot: LookSlot,
-	options?: { routeStartMs?: number; previousSlot?: LookSlot }
-): TimelineBlueprintExt<TSR.TimelineContentCCGMedia>[] {
-	const channels = getHypercomposedChannels({ studio: config })
-	const routeStartMs = Math.max(0, Math.floor(options?.routeStartMs ?? 0))
-	// Before the switch, keep the previous look on PGM (wipe cover / hard-cut keepalive).
-	// Default previous = B (baseline) when unset.
-	const holdSlot: LookSlot = options?.previousSlot ?? (routeStartMs > 0 ? otherLookSlot(slot) : slot)
-	const holdA = holdSlot === 'A'
-	const liveA = slot === 'A'
-
-	const makeRoute = (
-		channel: number,
-		layer: CasparCGLayers,
-		holdVisible: boolean,
-		liveVisible: boolean
-	): TimelineBlueprintExt<TSR.TimelineContentCCGMedia> => {
-		const obj = literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-			id: '',
-			enable: { start: 0 },
-			layer,
-			priority: 1,
-			content: createFullChannelRouteContent(channel, pgmRouteMixer(holdVisible)),
-		})
-		if (routeStartMs > 0 && holdVisible !== liveVisible) {
-			obj.keyframes = [
-				{
-					id: '',
-					enable: { start: routeStartMs },
-					content: {
-						deviceType: TSR.DeviceType.CASPARCG,
-						type: TSR.TimelineContentTypeCasparCg.MEDIA,
-						mixer: pgmRouteMixer(liveVisible),
-					},
-				},
-			]
-		}
-		return obj
-	}
-
-	// Order: enable target first, then disable the other (AMCP order ≈ timeline order).
-	return slot === 'A'
-		? [
-				makeRoute(channels.bgChannelA, PGM_ROUTE_LAYERS.A, holdA, liveA),
-				makeRoute(channels.bgChannelB, PGM_ROUTE_LAYERS.B, !holdA, !liveA),
-			]
-		: [
-				makeRoute(channels.bgChannelB, PGM_ROUTE_LAYERS.B, !holdA, !liveA),
-				makeRoute(channels.bgChannelA, PGM_ROUTE_LAYERS.A, holdA, liveA),
-			]
-}
-
-/**
- * @deprecated Prefer {@link createPgmRouteTimelineObjects}. Returns the **live** slot's
- * route object only (tests / call sites that still expect a single timeline object).
- */
-export function createPgmRouteTimelineObject(
-	config: StudioConfig,
-	slot: LookSlot,
-	_wipeFile?: string,
-	options?: { routeStartMs?: number; previousSlot?: LookSlot }
-): TimelineBlueprintExt<TSR.TimelineContentCCGMedia> {
-	const objs = createPgmRouteTimelineObjects(config, slot, {
-		routeStartMs: options?.routeStartMs ?? 0,
-		previousSlot: options?.previousSlot,
-	})
-	const liveLayer = slot === 'A' ? PGM_ROUTE_LAYERS.A : PGM_ROUTE_LAYERS.B
-	return objs.find((obj) => obj.layer === liveLayer) ?? objs[0]
-}
-
-/**
- * Alpha-only wipe overlay mixer for PGM 205.
- *
- * Do **not** set `chroma` — even `Chroma.NONE` makes playout emit
- * `MIXER … CHROMA 0 undefined …` (broken AMCP). Do **not** set
- * `straightAlpha` on a layer: casparcg-state only emits it when
- * `layerNo === -1` as channel `MIXER STRAIGHT_ALPHA_OUTPUT` (DeckLink
- * key/fill output), never as a per-layer “treat clip as straight alpha”
- * switch. Caspar’s compositor always expects **premultiplied** content.
- */
-export const PGM_WIPE_OVERLAY_MIXER: NonNullable<TSR.TimelineContentCCGMedia['mixer']> = {
-	keyer: false,
-	blend: TSR.BlendMode.NORMAL,
-	opacity: 1,
-	fill: { x: 0, y: 0, xScale: 1, yScale: 1 },
-	volume: 1,
-}
-
-/**
- * Remastered `wipes/wipe*.mov` are straight (non-premul) alpha. Without this
- * FILTER, opaque wipe graphics look semi-translucent wherever alpha is soft —
- * Caspar composites as if RGB were already ×α.
- * Maps to AMCP `PLAY … FILTER premultiply=inplace=1`.
- */
-export const PGM_WIPE_STRAIGHT_TO_PREMUL_FILTER = 'premultiply=inplace=1'
-
-/**
- * One sticky cue per wipe EffectsPlayer (205–208). Priority 0 + `while:1` keeps
- * LOADBG alive when Sofie lookahead resolves to nothing — without this, TSR emits
- * `LOADBG … "EMPTY"` and destroys the next Take's PRELOAD (cold PLAY 10–14f late).
- * Opacity 0 / volume 0 so idle stings stay off PGM until a WithinPart wipe piece
- * (priority 1) hot-PLAYs with full opacity.
- */
-export const STICKY_PGM_WIPE_FILES: ReadonlyArray<{ file: string; layer: CasparCGLayers }> = [
-	{ file: DEFAULT_WIPE_FILE, layer: CasparCGLayers.CasparCGPgmEffectsPlayer },
-	{ file: 'wipes/wipe_sjv', layer: CasparCGLayers.CasparCGPgmEffectsPlayerSjv },
-	{ file: 'wipes/wipe_sport', layer: CasparCGLayers.CasparCGPgmEffectsPlayerSport },
-	{ file: 'wipes/wipe_pocasie', layer: CasparCGLayers.CasparCGPgmEffectsPlayerPocasie },
-]
-
-/** Baseline timeline: paused opacity-0 wipe cues on every PGM EffectsPlayer layer. */
-export function createStickyWipeBaselineTimeline(): TimelineBlueprintExt<TSR.TimelineContentCCGMedia>[] {
-	return STICKY_PGM_WIPE_FILES.map(({ file, layer }) =>
-		literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-			id: '',
-			enable: { while: 1 },
-			priority: 0,
-			layer,
-			content: {
-				deviceType: TSR.DeviceType.CASPARCG,
-				type: TSR.TimelineContentTypeCasparCg.MEDIA,
-				file: toCasparPlayPath(file),
-				seek: 0,
-				playing: false,
-				// Premul on the paused LOADBG so WithinPart hot PLAY stays a bare
-				// `PLAY 2-20x` promote. Filter only on the PLAY keyframe makes TSR emit
-				// `PLAY … "wipes/…" … VF "premultiply=…"` and rebuild the producer cold
-				// (self-keyed flash). A cosmetic `LOAD … VF "…"` / File not found from
-				// casparcg-state is harmless and must not "fix" this away.
-				videoFilter: PGM_WIPE_STRAIGHT_TO_PREMUL_FILTER,
-				mixer: {
-					...PGM_WIPE_OVERLAY_MIXER,
-					opacity: 0,
-					volume: 0,
-				},
-			},
-		})
-	)
-}
-
-/**
  * Explicit LOADBG → hot PLAY: `playing: false` cues Caspar LOAD/PAUSE, then a
  * keyframe sets `playing: true` at `playAtMs` (object-relative). Sofie Lookahead
- * PRELOAD copies strip keyframes without `preserveForLookahead`, so EffectsPlayer
+ * PRELOAD copies strip keyframes without `preserveForLookahead`, so the Caspar
  * PRELOAD LOADBGs the paused cue while Next; Take applies the PLAY keyframe hot.
  * Idle look layers (lookahead NONE) use the same pattern with `playAtMs` = air cut
- * so LOAD runs from Take under the sting and PLAY is hot when `route://` flips.
+ * so LOAD runs from Take under the sting and PLAY is hot at the vMix program cut.
  *
- * Pass `revealMixer: true` when the object arms at opacity 0 (wipe overlay + sticky
- * baseline) so Take raises opacity/volume with the PLAY — never MIXER OPACITY 1
+ * Pass `revealMixer: true` when the object arms at opacity 0 (wipe cover + sticky
+ * look underlay) so Take raises opacity/volume with the PLAY — never MIXER OPACITY 1
  * while still paused (that ghost-flashed wipe frame 0 on Take).
  *
  * Keep the PLAY keyframe bare (playing only). casparcg-state attaches transitions to
@@ -863,198 +610,15 @@ function applyCasparHotPlayCue(
 }
 
 /**
- * Studio `audioLevels.wipeSfxVolume` (0–1 Caspar mixer) — wipe sting loudness.
- * Unset: 1 (full). vMix stinger audio lives inside the vMix inputs; this only
- * affects the Caspar EffectsPlayer path.
- */
-export function getWipeSfxVolume(config: StudioConfig): number {
-	const raw = config.audioLevels?.wipeSfxVolume
-	if (typeof raw === 'number' && Number.isFinite(raw)) {
-		return Math.min(1, Math.max(0, raw))
-	}
-	return 1
-}
-
-function createPgmWipeOverlayTimelineObject(
-	wipeFile: string,
-	wipeDurationMs: number,
-	startMs: number = 0,
-	sfxVolume: number = 1
-): TimelineBlueprintExt<TSR.TimelineContentCCGMedia> {
-	const overlay = literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-		id: '',
-		enable: { start: startMs, duration: wipeDurationMs },
-		layer: pgmWipeEffectsLayerForFile(wipeFile),
-		priority: 1,
-		content: {
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: toCasparPlayPath(wipeFile),
-			// Frame 0 for Sofie PRELOAD LOADBG + Take hot-PLAY (same decoder cue).
-			seek: 0,
-			// Premul on LOADBG so Take emits bare `PLAY 2-20x` (not PLAY with clip+VF).
-			videoFilter: PGM_WIPE_STRAIGHT_TO_PREMUL_FILTER,
-			// Match sticky baseline opacity 0 so PRELOAD / Take ownership never
-			// MIXER-OPACITY-1 a paused frame 0 (ghost card). Reveal on hot PLAY.
-			mixer: {
-				...PGM_WIPE_OVERLAY_MIXER,
-				opacity: 0,
-				volume: 0,
-			},
-		},
-	})
-	// LOADBG (playing:false, opacity 0) from object start; hot PLAY + reveal at Take.
-	// Sofie PRELOAD while Next strips this keyframe → paused LOADBG on EffectsPlayer.
-	// After duration ends, sticky baseline (opacity 0, playing false) resumes on this
-	// layer — never LOADBG EMPTY — so the next PRELOAD of this file stays hot.
-	applyCasparHotPlayCue(overlay, 0, { seekMs: 0, revealMixer: true, revealVolume: sfxVolume })
-	return overlay
-}
-
-/**
- * All hypercomposed story-block wipes PLAY on a PGM EffectsPlayer layer (205–208
- * by wipe file) and hard-cut MEDIA `route://N` at the air cut (editorial file cut
- * + playout latency) under the cover.
- *
- * DoubleBox previously used Caspar STING on the route, but casparcg-state coerces
- * ROUTE `layer` → 0 (`route://N-0` → black PGM) and STING `delay` was easy to
- * mis-unit (frames vs ms → TRIGGER_POINT=0). Overlay + delayed MEDIA cut matches
- * the working Full-section path (SJV / ŠPORT / Počasie / tip).
- */
-/** ExpectedPackages for a wipe route piece: the wipe file on its overlay (205–208) + both route layers. */
-function expectedWipePackages(
-	context: ICommonContext,
-	wipeFile: string,
-	routeLayers: CasparCGLayers[]
-): ExpectedPackage.ExpectedPackageMediaFile[] {
-	return [createMediaFileExpectedPackage(context, wipeFile, [pgmWipeEffectsLayerForFile(wipeFile), ...routeLayers])]
-}
-
-function createPgmRoutePiece(
-	context: ICommonContext,
-	config: StudioConfig,
-	partExternalId: string,
-	slot: LookSlot,
-	wipe: VideoObject | undefined,
-	wipeFile: string | undefined,
-	wipeCutPointMsOverride?: number,
-	previousSlot?: LookSlot,
-	/** Hard-cut cross-slot delay; wiped Takes use wipeCutPointMs instead. */
-	hardCutRouteStartMs: number = 0
-): IBlueprintPiece {
-	const hasWipe = Boolean(wipe && wipeFile)
-	const wipeDurationMs = resolveWipeDurationMs(wipe?.duration, wipeFile)
-	const wipeCutPointMs =
-		wipeCutPointMsOverride ??
-		resolveWipeAirCutMs(wipe?.attributes, wipeDurationMs, wipeFile, wipePlayoutLatencyFromConfig(config))
-	const transitionLabel =
-		typeof wipe?.attributes?.transition === 'string' && wipe.attributes.transition.trim()
-			? wipe.attributes.transition.trim()
-			: undefined
-
-	const routeStartMs = hasWipe ? wipeCutPointMs : hardCutRouteStartMs
-	const timelineObjects: TimelineBlueprintExt[] = []
-	if (hasWipe && wipeFile) {
-		// Overlay from Take (0) — never leave a naked hard-cut window before the sting.
-		timelineObjects.push(createPgmWipeOverlayTimelineObject(wipeFile, wipeDurationMs, 0, getWipeSfxVolume(config)))
-	}
-	timelineObjects.push(
-		...createPgmRouteTimelineObjects(config, slot, {
-			routeStartMs,
-			previousSlot: previousSlot ?? (routeStartMs > 0 ? otherLookSlot(slot) : undefined),
-		})
-	)
-
-	if (hasWipe) {
-		const wipeMutes = getWipeForceMuteChannels(config)
-		if (wipeMutes.length > 0) {
-			timelineObjects.push({
-				...getAudioObjectOnLayer(config, SisyfosLayers.ForceMute, wipeMutes),
-				enable: {
-					start: 0,
-					duration: wipeDurationMs,
-				},
-			})
-		}
-	}
-
-	const routeLayers = [PGM_ROUTE_LAYERS.A, PGM_ROUTE_LAYERS.B]
-
-	return literal<IBlueprintPiece>({
-		enable: {
-			start: 0,
-		},
-		externalId: `${partExternalId}_pgm_route`,
-		name: hasWipe
-			? `Wipe${transitionLabel ? ` · ${transitionLabel}` : ''} | route://${getLookCasparChannel(config, slot)}`
-			: `PGM route | ${slot}`,
-		lifespan: PieceLifespan.WithinPart,
-		sourceLayerId: hasWipe ? SourceLayer.PgmWipe : SourceLayer.PgmRoute,
-		outputLayerId: getOutputLayerForSourceLayer(hasWipe ? SourceLayer.PgmWipe : SourceLayer.PgmRoute),
-		...(hasWipe ? { pieceType: IBlueprintPieceType.InTransition } : {}),
-		content: {
-			fileName: wipeFile,
-			ignoreAudioFormat: true,
-			ignoreMediaObjectStatus: true,
-			timelineObjects,
-		},
-		expectedPackages: wipeFile ? expectedWipePackages(context, wipeFile, routeLayers) : undefined,
-		// Wipe overlay needs a long LOADBG window. Sofie excludes InTransition preroll
-		// from toPartDelay — do not put this preroll on Normal look pieces.
-		prerollDuration: hasWipe
-			? Math.max(config.casparcgLatency, getLookPrerollMs(config), DEFAULT_WIPE_PREROLL_MS)
-			: config.casparcgLatency,
-	})
-}
-
-function attachRouteToWipePiece(
-	context: ICommonContext,
-	config: StudioConfig,
-	wipePiece: IBlueprintPiece,
-	slot: LookSlot,
-	wipeFile: string,
-	wipeDurationMs: number,
-	wipeCutPointMs: number = DEFAULT_WIPE_AIR_CUT_MS,
-	previousSlot?: LookSlot
-): void {
-	const mutes = (wipePiece.content.timelineObjects ?? []).filter(
-		(obj) => String(obj.layer) === (SisyfosLayers.ForceMute as string)
-	)
-	// Keep ForceMute aligned with the wipe SFX / overlay window (not an open-ended mute).
-	for (const mute of mutes) {
-		mute.enable = { start: 0, duration: wipeDurationMs }
-	}
-	const routeLayers = [PGM_ROUTE_LAYERS.A, PGM_ROUTE_LAYERS.B]
-	wipePiece.content.timelineObjects = [
-		createPgmWipeOverlayTimelineObject(wipeFile, wipeDurationMs, 0, getWipeSfxVolume(config)),
-		...createPgmRouteTimelineObjects(config, slot, {
-			routeStartMs: wipeCutPointMs,
-			previousSlot: previousSlot ?? otherLookSlot(slot),
-		}),
-		...mutes,
-	]
-	wipePiece.enable = { start: 0 }
-	wipePiece.pieceType = IBlueprintPieceType.InTransition
-	wipePiece.prerollDuration = Math.max(config.casparcgLatency, getLookPrerollMs(config), DEFAULT_WIPE_PREROLL_MS)
-	wipePiece.content.ignoreAudioFormat = true
-	wipePiece.content.ignoreMediaObjectStatus = true
-	wipePiece.expectedPackages = expectedWipePackages(context, wipeFile, routeLayers)
-	const channel = getLookCasparChannel(config, slot)
-	if (!wipePiece.name.includes('route://')) {
-		wipePiece.name = `${wipePiece.name.replace(/\s*\|\s*[\w./-]+$/, '')} | route://${channel}`
-	}
-}
-
-/**
- * Map story looks onto BG A / BG B (physical ping-pong) and hold PGM on a full-channel route.
- * Wiped Takes PLAY wipe on PGM EffectsPlayer and hard-cut MEDIA `route://N` at the wipe
+ * Map story looks onto BG A / BG B (physical ping-pong) and hold the on-air look in vMix.
+ * Wiped Takes run the vMix stinger and hard-cut look MEDIA at the wipe
  * cut point. Look **kind** (DoubleBox vs Full) drives FILL / db_loop / clears; look
  * **slot** is the idle channel claimed this Take so compose MEDIA always LOADBGs
- * off-air before `route://` flips. Hard cuts re-assert `route://N` with no transition.
- * Logo / intro stay on PGM above the route.
+ * off-air before the vMix program cut. Hard cuts switch the program input with no transition.
+ * Logo / intro stay on the clean-GFX feed above the look.
  *
  * During wipe SFX, mute Caspar mixer volume on SYN/ILU/look clip layers so only the wipe
- * bed is audible (Sisyfos ForceMute alone does not duck route:// clip audio).
+ * bed is audible (Sisyfos ForceMute alone does not duck look clip audio).
  */
 export function finalizeHypercomposedPart(
 	context: ICommonContext,
@@ -1075,10 +639,10 @@ export function finalizeHypercomposedPart(
 	/** The ilu-zaver avízo is already on the LED (continued OutOnRundownEnd piece) — do not re-gap it. */
 	iluZaverOnAir: boolean = false
 ): void {
-	if (!isHypercomposedStudio(config)) return
-
-	const vmixProgram = usesVmixProgram(config)
-	if (vmixProgram) stripVisionMixerProgramObjects(pieces)
+	// A Remote part programs its guest's vMix input — capture it before the strip so a
+	// Take without look media keeps the guest on air instead of cutting to the camera.
+	const remoteProgramInput = findRemoteProgramInput(pieces)
+	stripVisionMixerProgramObjects(pieces)
 
 	const lookKind = lookKindForPart(rawType, objects)
 	const idleOtherSlot = otherLookSlot(lookSlot)
@@ -1120,6 +684,24 @@ export function finalizeHypercomposedPart(
 					DEFAULT_WIPE_FILE
 			)
 		: undefined
+	{
+		// vMix fires exactly one stinger, at the Take. A later-offset or second wipe cannot
+		// air at its authored time (it is dropped or fires early) — ask for a separate Take.
+		const wipeObjects = objects.filter(
+			(object) => object.objectType === ObjectType.Video && getVideoPlayLayer(object) === 'wipe'
+		)
+		if (wipeObjects.length > 1 || wipeObjects.some((object) => (object.objectTime ?? 0) !== 0)) {
+			;(context as Partial<IUserNotesContext>).notifyUserWarning?.(
+				'Wipe starts after the Take or a part has more than one wipe — vMix fires the stinger at the Take only. Split it into a separate Take.'
+			)
+		}
+	}
+	if (wipeFile && !isKnownWipeFile(wipeFile)) {
+		// Unknown names still map to Stinger1 — warn so the editor fixes it before air.
+		;(context as Partial<IUserNotesContext>).notifyUserWarning?.(
+			`Unknown wipe file "${wipeFile}" — playing vMix Stinger1. Use wipes/wipe, wipe_sjv, wipe_sport or wipe_pocasie.`
+		)
+	}
 	const wipeDurationMs = resolveWipeDurationMs(wipe?.duration, wipeFile)
 	const hasWipe = Boolean(wipe && wipeFile)
 	const wipePocasie = Boolean(wipeFile && isWipePocasieFile(wipeFile))
@@ -1146,7 +728,7 @@ export function finalizeHypercomposedPart(
 	// After look ping-pong this path is rare — every look-bearing Take claims idle.
 	// Lead the look cut so first frame meets cover — except leave-weather, which lags
 	// past the air cut instead (weather teardown + classical wipe after wipe_pocasie).
-	// Wipe overlay / PGM route / countup keep the full air cut (route unchanged on
+	// The vMix program cut / countup keep the full air cut (unchanged on
 	// Full→Full ZAVER; countup uses wipeCutPointMs below).
 	const wipeLookCutMs = leaveWeatherUnderWipe
 		? Math.min(wipeDurationMs, wipeCutPointMs + LEAVE_WEATHER_WIPE_AIR_CUT_LAG_MS)
@@ -1158,10 +740,10 @@ export function finalizeHypercomposedPart(
 		? Math.min(wipeDurationMs, wipeLookCutMs + LOOK_HARD_CUT_OVERLAP_MS)
 		: wipeLookCutMs
 	// On-air wipe air cut. Leave-weather into a wiped Full (ZAVER) must hold the
-	// outgoing weather picture under the sting until cover is solid — the PGM route
-	// switch, the outgoing-weather clear, the idle look hot-PLAY and the countup must
-	// all land at leaveWeatherHideMs, not the bare air cut. Without this the route
-	// flips at the air cut (~780) a frame before the wipe fully covers and the weather
+	// outgoing weather picture under the sting until cover is solid — the vMix program
+	// cut, the outgoing-weather clear, the idle look hot-PLAY and the countup must
+	// all land at leaveWeatherHideMs, not the bare air cut. Without this the program
+	// cut lands at the air cut (~780) a frame before the wipe fully covers and the weather
 	// map/cities visibly drop out of PGM early (leave-weather lag was previously only
 	// reflected in keepalive + an idle-slot clear, never the actual on-screen cut).
 	const wipeRouteCutMs = leaveWeatherUnderWipe ? leaveWeatherHideMs : wipeCutPointMs
@@ -1170,7 +752,7 @@ export function finalizeHypercomposedPart(
 	// stinger cut point (LEAD + studio stingerCutPointMs). The outgoing channel goes
 	// off air feed-latency early + margin — EMPTY / preview reveals land just after
 	// the visible cut, never during it.
-	const vmixOffAirMs = vmixProgram ? vmixOutgoingOffAirMs(config, hasWipe, LOOK_HARD_CUT_KEEPALIVE_MS) : 0
+	const vmixOffAirMs = vmixOutgoingOffAirMs(config, hasWipe, LOOK_HARD_CUT_KEEPALIVE_MS)
 
 	if (hasWipe) {
 		applyLookPreroll(pieces, getLookPrerollMs(config))
@@ -1185,34 +767,28 @@ export function finalizeHypercomposedPart(
 		// vMix stingers fire VMIX_STINGER_PREVIEW_LEAD_MS after Take (the lead PREVIEW
 		// selects the incoming look first) — block/mute windows must cover the shifted
 		// sting tail, not just the bare wipe duration.
-		const stingCoverMs = wipeDurationMs + (vmixProgram ? VMIX_STINGER_PREVIEW_LEAD_MS : 0)
+		const stingCoverMs = wipeDurationMs + VMIX_STINGER_PREVIEW_LEAD_MS
 		part.inTransition = {
 			blockTakeDuration: stingCoverMs,
 			// vMix holds the outgoing look until at least the off-air point (cut −
 			// feed latency + margin) so the stinger never cuts to an EMPTYed channel.
-			previousPartKeepaliveDuration: vmixProgram
-				? Math.max(leaveWeatherHideMs, vmixOffAirMs)
-				: leaveWeatherHideMs,
+			previousPartKeepaliveDuration: Math.max(leaveWeatherHideMs, vmixOffAirMs),
 			partContentDelayDuration: 0,
 		}
-		if (vmixProgram) {
-			rampVmixLookClipAudio(pieces, stingCoverMs)
-		} else {
-			muteEditorialClipAudioDuringWipe(pieces, stingCoverMs)
-		}
+		rampVmixLookClipAudio(pieces, stingCoverMs)
 		// Countup reveal must land when the sting is fully done — not at Take (AMCP
-		// showed PLAY countup → route:// → wipe first-frame when reveal was at 0) and
+		// showed PLAY countup → program cut → wipe first-frame when reveal was at 0) and
 		// not at the cover cut, where it led the first L3D-tema by ~2 s on air. The
 		// tema enters as the wipe ends, so the countup joins it from the right there.
 		delayCountupRevealToWipeEnd(pieces, stingCoverMs, config)
 	} else if (previousLookSlot !== undefined) {
 		// Hard cut (same-slot or cross-slot): hold previous look past the incoming
-		// delay so Caspar cold-PLAY cannot open a black / bg_loop seam. Keepalive
+		// delay so Caspar cold-PLAY cannot open a black seam. Keepalive
 		// covers delay + measured Caspar Latency floor + route headroom (same-slot
 		// cannot LOADBG over on-air). Cross-slot idle looks LOADBG from Take and
-		// hot-PLAY with route://. Do **not** raise look `prerollDuration` here —
+		// hot-PLAY at the vMix program cut. Do **not** raise look `prerollDuration` here —
 		// Sofie toPartDelay would hold Camera/ILU (~1500 ms) past keepalive and open
-		// a black / bg_loop hole on Full↔DB hard cuts (AMCP: LOAD at Take, route://
+		// a black hole on Full↔DB hard cuts (AMCP: LOAD at Take, program cut
 		// ~1.8s later). Idle LOADBG needs no Sofie preroll; same-slot cold-PLAYs at
 		// LOOK_HARD_CUT_INCOMING_DELAY_MS under keepalive.
 		part.inTransition = {
@@ -1228,12 +804,7 @@ export function finalizeHypercomposedPart(
 			// vMix: the Cut lands at keepalive — RESUME early enough that the first
 			// frame crosses the feed latency right at the cut (cut − worst-case
 			// latency − one frame of headroom).
-			applyHardCutIdleLookHotCue(
-				pieces,
-				vmixProgram
-					? Math.max(0, LOOK_HARD_CUT_KEEPALIVE_MS - VMIX_HARD_CUT_RESUME_LEAD_MS)
-					: LOOK_HARD_CUT_INCOMING_DELAY_MS
-			)
+			applyHardCutIdleLookHotCue(pieces, Math.max(0, LOOK_HARD_CUT_KEEPALIVE_MS - VMIX_HARD_CUT_RESUME_LEAD_MS))
 		}
 	}
 
@@ -1254,7 +825,7 @@ export function finalizeHypercomposedPart(
 			: L3D_OUT_MS + earliestObjectTimeMs
 	const l3dClearDurationMs = hasIncomingLookL3d ? l3dOnAirMs(earliestLookL3dObjectTimeMs) : undefined
 	// Leave-weather into wiped ZAVER: hold previous weather L3D until cover is solid —
-	// not cleared at Take while wipe overlay is still loading. Wipe-only GFX shells
+	// not cleared at Take while the wipe is still loading. Wipe-only GFX shells
 	// keep L3D CLEAR at Take. Require an *active* on-air ilu-zaver piece — an
 	// ad-lib-only ingest hit must not delay L3D CLEAR on unrelated wiped GFX.
 	// The outgoing look stays on PGM through the transition (sting cover / hard-cut
@@ -1318,7 +889,7 @@ export function finalizeHypercomposedPart(
 	// Full channel under the sting. EMPTY the clip layer only when this part has
 	// no incoming clip MEDIA (clear leftover SYN) or for wipe_pocasie (prio-3 weather
 	// bg_loop). Story Takes with clip MEDIA must not EMPTY — prio-2 EMPTY evicts
-	// idle LOADBG (`preloadIdleLookMedia`) and lets baseline `loops/bg_loop` flash
+	// idle LOADBG (`preloadIdleLookMedia`) and lets the look channel flash black
 	// at the air cut (operator 2026-09-28). Full→Full must also not EMPTY the live
 	// clip (black blink). Never EMPTY look CAM when this part owns it.
 	if (hasWipe && lookKind === 'full' && !sameLookChannel) {
@@ -1396,7 +967,7 @@ export function finalizeHypercomposedPart(
 	// Cut / stinger cut so it can never tear a frame of empty channel into
 	// program. Same-slot has no separate outgoing channel — the incoming
 	// compose owns it.
-	if (vmixProgram && previousLookSlot !== undefined && !sameLookChannel) {
+	if (previousLookSlot !== undefined && !sameLookChannel) {
 		const outgoingLayers = getLookLayers(previousLookSlot)
 		clearObjects.push(
 			emptyLookMediaObject(outgoingLayers.clip, undefined, vmixOffAirMs),
@@ -1409,6 +980,8 @@ export function finalizeHypercomposedPart(
 	}
 
 	if (wipePocasie) {
+		// Intentionally part of the weather look: injected only when the editorial
+		// `wipe_pocasie` wipe piece is present (not a standalone element).
 		// Priority 3 WithinPart bg_loop — must beat clip EMPTY (prio 2) that now lasts
 		// through the sting, so weather underlay wins at the cover cut.
 		const bgLoop = createFullBgLoopPiece(context, config, partExternalId)
@@ -1421,7 +994,7 @@ export function finalizeHypercomposedPart(
 
 	applyL3dTakeOffsets(pieces, hasWipe ? wipeDurationMs : 0, wipePocasie, wipeLookCutMs, {
 		// Idle look channel under the sting: LOAD/PAUSE all compose MEDIA from Take so
-		// PLAY at the air cut is hot when route://N flips. Same-slot (rare after ping-pong)
+		// PLAY at the air cut is hot at the vMix program cut. Same-slot (rare after ping-pong)
 		// must not early-LOAD (replaces on-air under the wipe); wipeLookCutMs leads the
 		// cold PLAY by SAME_SLOT_WIPE_AIR_CUT_LEAD_MS so cover centre meets first frame.
 		// Weather L3D / L3D CLEAR stay on the full air cut (wipeRouteCutMs) — do not
@@ -1432,14 +1005,14 @@ export function finalizeHypercomposedPart(
 		// Take so the first frame is already running when the cut lands. Except
 		// bg_pocasie: its in-anim must start *at* the cut, synced with the GFX
 		// unroll — a Take-resume leaves it mid-animation at the reveal.
-		resumeClipIluAtTake: vmixProgram && !wipePocasie,
+		resumeClipIluAtTake: !wipePocasie,
 		// vMix stingers fire VMIX_STINGER_PREVIEW_LEAD_MS after Take — the pocasie
 		// cascade UPDATE must count the lead so it lands on the sting's last frame.
-		stingLeadMs: vmixProgram ? VMIX_STINGER_PREVIEW_LEAD_MS : 0,
+		stingLeadMs: VMIX_STINGER_PREVIEW_LEAD_MS,
 	})
 
 	// Wiped ZAVER: LED `ilu-zaver` lands at leaveWeatherHideMs under cover — with the
-	// WX hide and route flip, not at Take before wipe frame 0. Ad-lib-only ingest
+	// WX hide and program cut, not at Take before wipe frame 0. Ad-lib-only ingest
 	// must not delay other LED ILU (e.g. headline) sitting on the same Caspar layer.
 	// When the avízo is already on the LED (zaver Cam/SYN interleave — the piece is
 	// OutOnRundownEnd and continues through non-zaver parts), delaying would EMPTY
@@ -1453,57 +1026,23 @@ export function finalizeHypercomposedPart(
 		delayLedIluZaverToWipeCut(pieces, leaveWeatherHideMs)
 	}
 
-	const alreadyRouted = pieces.some((piece) =>
-		(piece.content.timelineObjects ?? []).some((obj) => isPgmRouteLayer(String(obj.layer)))
+	moveLookCameraToVmix(config, pieces, lookSlot)
+	attachVmixTake(
+		config,
+		pieces,
+		partExternalId,
+		lookSlot,
+		hasWipe ? wipe : undefined,
+		hasWipe ? wipeFile : undefined,
+		wipeDurationMs,
+		!hasWipe && previousLookSlot !== undefined && !sameLookChannel ? LOOK_HARD_CUT_KEEPALIVE_MS : 0,
+		remoteProgramInput
 	)
-	if (vmixProgram) {
-		moveLookCameraToVmix(config, pieces, lookSlot)
-		attachVmixTake(
-			config,
-			pieces,
-			partExternalId,
-			lookSlot,
-			hasWipe ? wipe : undefined,
-			hasWipe ? wipeFile : undefined,
-			wipeDurationMs,
-			!hasWipe && previousLookSlot !== undefined && !sameLookChannel ? LOOK_HARD_CUT_KEEPALIVE_MS : 0
-		)
-		// Phase-locked db_loop: both slots run `loops/db_loop` from baseline;
-		// DoubleBox takes only reveal opacity (never a producer restart).
-		applyVmixDoubleBoxPhaseLock(pieces, lookSlot, vmixOffAirMs)
-		stripVmixDoubleBoxLoopClears(pieces)
-		normalizeVmixLookComposeObjects(pieces)
-	} else if (!alreadyRouted) {
-		const wipePiece = findWipePieceForObject(pieces, wipe)
-		if (wipePiece && wipeFile) {
-			attachRouteToWipePiece(
-				context,
-				config,
-				wipePiece,
-				lookSlot,
-				wipeFile,
-				wipeDurationMs,
-				wipeRouteCutMs,
-				previousLookSlot
-			)
-		} else {
-			const hardCutRouteStartMs =
-				!hasWipe && previousLookSlot !== undefined && !sameLookChannel ? LOOK_HARD_CUT_KEEPALIVE_MS : 0
-			pieces.push(
-				createPgmRoutePiece(
-					context,
-					config,
-					partExternalId,
-					lookSlot,
-					wipe,
-					wipe ? wipeFile : undefined,
-					hasWipe ? wipeRouteCutMs : undefined,
-					previousLookSlot,
-					hardCutRouteStartMs
-				)
-			)
-		}
-	}
+	// Phase-locked db_loop: both slots run `loops/db_loop` from baseline;
+	// DoubleBox takes only reveal opacity (never a producer restart).
+	applyVmixDoubleBoxPhaseLock(pieces, lookSlot, vmixOffAirMs)
+	stripVmixDoubleBoxLoopClears(pieces)
+	normalizeVmixLookComposeObjects(pieces)
 
 	if (partHasOutroOverlay(objects)) {
 		// Outro.mov owns the soundtrack — duck look-clip audio and wipe SFX that would ride PGM.
@@ -1513,7 +1052,6 @@ export function finalizeHypercomposedPart(
 		// move the boundary when several time-distinct outros survive dedupe.
 		const outroBoundaryMs = earliestOutroOffsetMs(objects) ?? 0
 		muteLookClipAudioForRestOfPart(pieces, outroBoundaryMs)
-		mutePgmWipeOverlayAudio(pieces, outroBoundaryMs)
 	}
 
 	// Wiped Takes: reserve full sting postroll so the next Take's keepalive can hold
@@ -1528,6 +1066,19 @@ export function finalizeHypercomposedPart(
 }
 
 const VISION_MIXER_PROGRAM_LAYERS = new Set<string>([VMixLayers.VMixMeProgram, VMixLayers.VMixMePreview])
+
+/** vMix input the Remote adapter selected on PROGRAM (guest feed), if any. */
+function findRemoteProgramInput(pieces: IBlueprintPiece[]): number | undefined {
+	for (const piece of pieces) {
+		if (piece.sourceLayerId !== (SourceLayer.Remote as string)) continue
+		for (const obj of piece.content.timelineObjects ?? []) {
+			if (String(obj.layer) !== (VMixLayers.VMixMeProgram as string)) continue
+			const input = (obj.content as { input?: unknown }).input
+			if (typeof input === 'number' && input > 0) return input
+		}
+	}
+	return undefined
+}
 
 /** The Take owns the vMix program bus — drop the generic adapters' PROGRAM / PREVIEW objects. */
 function stripVisionMixerProgramObjects(pieces: IBlueprintPiece[]): void {
@@ -1552,12 +1103,15 @@ function attachVmixTake(
 	wipe: VideoObject | undefined,
 	wipeFile: string | undefined,
 	wipeDurationMs: number,
-	hardCutStartMs: number
+	hardCutStartMs: number,
+	/** Remote guest input the part selected; preferred over the camera when there is no look media. */
+	remoteInput?: number
 ): void {
 	// Look-bearing Takes program the look input. Takes with no look content on the
 	// claimed slot (headlines / LED-only moments) must not cut PGM to a black NDI —
-	// program the raw camera input instead (clean GFX rides above via Overlay 1).
-	const cameraInput = getVmixCameraInput(config)
+	// program the raw camera input (or the Remote guest input) instead (clean GFX
+	// rides above via Overlay 1).
+	const cameraInput = remoteInput ?? getVmixCameraInput(config)
 	const input = partHasLookMedia(pieces, slot) || cameraInput <= 0 ? getVmixLookInput(config, slot) : cameraInput
 	const transition: TSR.VMixTransition = wipeFile
 		? { effect: vmixStingerForWipeFile(wipeFile), duration: wipeDurationMs }
@@ -1722,8 +1276,8 @@ function normalizeVmixLookComposeObjects(pieces: IBlueprintPiece[]): void {
 }
 
 /**
- * vMix owns the live camera: any Caspar look CAM left on this Take (route:// ingest or a
- * camera EMPTY) becomes the matching vMix look-input camera layer, or clears it.
+ * vMix owns the live camera: a Caspar look-camera EMPTY left on this Take becomes the
+ * matching vMix look-input camera clear (or nothing in feed mode).
  */
 function moveLookCameraToVmix(config: StudioConfig, pieces: IBlueprintPiece[], slot: LookSlot): void {
 	const cameraLayer = getLookLayers(slot).camera as string
@@ -1733,29 +1287,23 @@ function moveLookCameraToVmix(config: StudioConfig, pieces: IBlueprintPiece[], s
 		piece.content.timelineObjects = objects.flatMap((obj) => {
 			if (String(obj.layer) !== cameraLayer) return [obj]
 			const content = obj.content as TSR.TimelineContentCCGMedia
-			if (content.type !== TSR.TimelineContentTypeCasparCg.MEDIA) return [obj]
-			const base = { enable: obj.enable, priority: obj.priority }
-			if (content.file === 'EMPTY') {
-				// Feed mode keeps the camera on look-input layer 1 statically — a
-				// camera EMPTY must not emit an INPUT object that drops layer 1.
-				if (getVmixLookFeedInput(config, slot) > 0) return []
-				return [
-					literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
-						id: '',
-						...base,
-						layer: slot === 'A' ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB,
-						content: {
-							deviceType: TSR.DeviceType.VMIX,
-							type: TSR.TimelineContentTypeVMix.INPUT,
-							layers: {},
-						},
-					}),
-				]
-			}
-			if (parseRouteMediaChannel(content.file) === undefined) return [obj]
-			const vmixObjects = createVMixLookCameraTimelineObjects(config, content.mixer?.fill, base, slot)
-			remapLookLayers([{ content: { timelineObjects: vmixObjects } } as IBlueprintPiece], slot)
-			return vmixObjects
+			if (content.type !== TSR.TimelineContentTypeCasparCg.MEDIA || content.file !== 'EMPTY') return [obj]
+			// Feed mode keeps the camera on look-input layer 1 statically — a
+			// camera EMPTY must not emit an INPUT object that drops layer 1.
+			if (getVmixLookFeedInput(config, slot) > 0) return []
+			return [
+				literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
+					id: '',
+					enable: obj.enable,
+					priority: obj.priority,
+					layer: slot === 'A' ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB,
+					content: {
+						deviceType: TSR.DeviceType.VMIX,
+						type: TSR.TimelineContentTypeVMix.INPUT,
+						layers: {},
+					},
+				}),
+			]
 		})
 	}
 }
@@ -1780,7 +1328,7 @@ function shouldClearLookCamera(pieces: IBlueprintPiece[]): boolean {
 	return false
 }
 
-/** Layers whose Caspar MEDIA audio rides the PGM route and must duck under wipe SFX. */
+/** Layers whose Caspar MEDIA audio rides the look feed and must duck under wipe SFX. */
 const EDITORIAL_AUDIO_LOOK_LAYERS = new Set<string>([
 	CasparCGLayers.CasparCGClipPlayer2,
 	CasparCGLayers.CasparCGClipPlayer2B,
@@ -1874,28 +1422,6 @@ function muteLookClipAudioForRestOfPart(pieces: IBlueprintPiece[], outroStartMs:
 				pieceStartMs + objStartMs,
 				outroStartMs,
 				setLookClipMixerVolume
-			)
-		}
-	}
-}
-
-/** Wipe overlay SFX must not mix under `outro.mov` (PGM 210 owns the sting). */
-function mutePgmWipeOverlayAudio(pieces: IBlueprintPiece[], outroStartMs: number = 0): void {
-	for (const piece of pieces) {
-		const pieceStartMs = typeof piece.enable?.start === 'number' ? piece.enable.start : 0
-		for (const obj of piece.content.timelineObjects ?? []) {
-			if (!isPgmWipeEffectsLayer(String(obj.layer))) continue
-			const content = obj.content as TSR.TimelineContentCCGMedia | undefined
-			if (!content || content.type !== TSR.TimelineContentTypeCasparCg.MEDIA) continue
-			const objStartMs = timelineObjectStartMs(obj as TimelineBlueprintExt)
-			duckMediaObjectAtBoundary(
-				obj as TimelineBlueprintExt,
-				pieceStartMs + objStartMs,
-				outroStartMs,
-				(target, volume) => {
-					const targetContent = target.content as TSR.TimelineContentCCGMedia
-					targetContent.mixer = { ...(targetContent.mixer ?? {}), volume }
-				}
 			)
 		}
 	}
@@ -1996,48 +1522,6 @@ function rampVmixLookClipAudio(pieces: IBlueprintPiece[], stingCoverMs: number):
 	}
 }
 
-/** Caspar-PGM path: hold editorial look clip/ILU audio at 0 for the wipe duration. */
-function muteEditorialClipAudioDuringWipe(pieces: IBlueprintPiece[], wipeDurationMs: number): void {
-	for (const piece of pieces) {
-		const objects = piece.content.timelineObjects ?? []
-		for (const obj of objects) {
-			if (!EDITORIAL_AUDIO_LOOK_LAYERS.has(String(obj.layer))) continue
-			const content = obj.content as TSR.TimelineContentCCGMedia | undefined
-			if (!content || content.type !== TSR.TimelineContentTypeCasparCg.MEDIA) continue
-
-			const baseVolume =
-				typeof content.mixer?.volume === 'number' && Number.isFinite(content.mixer.volume)
-					? content.mixer.volume
-					: 1
-
-			const existing = ((obj as TimelineBlueprintExt).keyframes ?? []) as NonNullable<
-				TimelineBlueprintExt<TSR.TimelineContentCCGMedia>['keyframes']
-			>
-			;(obj as TimelineBlueprintExt).keyframes = [
-				...existing,
-				{
-					id: '',
-					enable: { start: 0, duration: wipeDurationMs },
-					content: {
-						deviceType: TSR.DeviceType.CASPARCG,
-						type: TSR.TimelineContentTypeCasparCg.MEDIA,
-						mixer: { volume: 0 },
-					},
-				},
-				{
-					id: '',
-					enable: { start: wipeDurationMs },
-					content: {
-						deviceType: TSR.DeviceType.CASPARCG,
-						type: TSR.TimelineContentTypeCasparCg.MEDIA,
-						mixer: { volume: baseVolume },
-					},
-				},
-			]
-		}
-	}
-}
-
 const LOOK_L3D_TEMPLATE_LAYERS = new Set<string>([
 	CasparCGLayers.CasparCGGraphicsInsideIlu,
 	CasparCGLayers.CasparCGGraphicsInsideIluB,
@@ -2082,9 +1566,9 @@ function shiftEnableStartIfAtTake(obj: { enable?: unknown }, delayMs: number): v
  * On Take: previous L3D is EMPTYed (see {@link appendL3dLayerClear}) so keepalive
  * cannot stack two templates. Incoming L3Ds ADD after a gap — never CG UPDATE.
  *
- * Wiped Takes: wipe overlay covers from 0. Look MEDIA (clips / CAM / Full ILU /
+ * Wiped Takes: the vMix stinger covers from 0. Look MEDIA (clips / CAM / Full ILU /
  * weather map / bg_loop) hard-cuts at the look cut so same-channel rebuilds are not
- * visible under a still-open route. Incoming L3Ds ADD after the sting ends so the
+ * visible under a still-open look. Incoming L3Ds ADD after the sting ends so the
  * in-anim is not buried under wipe SFX — except `wipe_pocasie`, where weather GFX
  * lands at the **full air cut** (CLEAR duration aligns with that instant). Same-slot
  * look MEDIA may lead by {@link SAME_SLOT_WIPE_AIR_CUT_LEAD_MS}; do not advance the
@@ -2092,8 +1576,8 @@ function shiftEnableStartIfAtTake(obj: { enable?: unknown }, delayMs: number): v
  *
  * Look compose MEDIA under wipe ({@link applyCasparHotPlayCue}):
  * - **Idle look channel** (Full↔DB / DB→Full): LOAD/PAUSE from Take, then keyframe
- *   `playing: true` at the full air cut so the first frame is ready when `route://N`
- *   flips (no cold PLAY lag). Clip audio stays ducked for the sting
+ *   `playing: true` at the full air cut so the first frame is ready at the vMix
+ *   program cut (no cold PLAY lag). Clip audio stays ducked for the sting
  *   ({@link muteEditorialClipAudioDuringWipe}).
  * - **Same look channel** (DB→DB / Full→Full): delay incoming PLAY to
  *   `wipeLookCutMs` (caller passes air cut − {@link SAME_SLOT_WIPE_AIR_CUT_LEAD_MS})
@@ -2250,8 +1734,7 @@ function applyL3dTakeOffsets(
 
 			if (hasWipe && preloadIdleLookMedia) {
 				// Idle look channel: LOAD/PAUSE from Take; hot PLAY at the full air cut
-				// (route:// flip). route:// CAM uses noStarttime — do not force seek:0.
-				const isRoute = typeof content.file === 'string' && content.file.startsWith('route://')
+				// (program cut).
 				// vMix: clip/ILU RESUME at Take — the channel is off-air until the
 				// stinger cut, so the clip is already running when the cut lands.
 				const isLookClipOrIlu =
@@ -2260,7 +1743,10 @@ function applyL3dTakeOffsets(
 					layer === (LOOK_A_LAYERS.ilu as string) ||
 					layer === (LOOK_B_LAYERS.ilu as string)
 				const playAtMs = resumeClipIluAtTake && isLookClipOrIlu ? 0 : wipeAirCutMs
-				applyCasparHotPlayCue(obj as TimelineBlueprintExt, playAtMs, isRoute ? undefined : { seekMs: 0 })
+				// Preserve a finite authored seek (VT and SYN); 0 only when none supplied.
+				const authoredSeek = (content as { seek?: unknown }).seek
+				const seekMs = typeof authoredSeek === 'number' && Number.isFinite(authoredSeek) ? authoredSeek : 0
+				applyCasparHotPlayCue(obj as TimelineBlueprintExt, playAtMs, { seekMs })
 				continue
 			}
 
@@ -2362,7 +1848,7 @@ function partHasActiveIluZaver(pieces: IBlueprintPiece[]): boolean {
 	return pieces.some(isActiveIluZaverPiece)
 }
 
-/** True when this part plays look CAM (live `route://5` / DeckLink) — do not EMPTY it. */
+/** True when this part plays look CAM — do not EMPTY it. */
 function partHasLookCameraMedia(pieces: IBlueprintPiece[], lookSlot: LookSlot): boolean {
 	const cameraLayer = getLookLayers(lookSlot).camera
 	const vmixCameraLayer = lookSlot === 'A' ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB
@@ -2372,10 +1858,8 @@ function partHasLookCameraMedia(pieces: IBlueprintPiece[], lookSlot: LookSlot): 
 				return Boolean((obj.content as TSR.TimelineContentVMixInput).layers?.[1])
 			}
 			if (String(obj.layer) !== (cameraLayer as string)) return false
-			const content = obj.content as { type?: string; file?: string; inputType?: string }
-			if (content?.type === TSR.TimelineContentTypeCasparCg.INPUT) return true
-			if (!isCasparMedia(content) || content.file === 'EMPTY') return false
-			return true
+			const content = obj.content as { type?: string; file?: string }
+			return isCasparMedia(content) && content.file !== 'EMPTY'
 		})
 	)
 }
@@ -2412,7 +1896,7 @@ function partHasLookDoubleBoxLoopMedia(pieces: IBlueprintPiece[], lookSlot: Look
  * headline-only Take still falls back to the camera input instead of cutting to
  * a look that has no picture.
  */
-function partHasLookMedia(pieces: IBlueprintPiece[], lookSlot: LookSlot): boolean {
+export function partHasLookMedia(pieces: IBlueprintPiece[], lookSlot: LookSlot): boolean {
 	return (
 		partHasLookClipMedia(pieces, lookSlot) ||
 		partHasLookIluMedia(pieces, lookSlot) ||
@@ -2512,16 +1996,16 @@ export function createLookAudioResetPiece(partExternalId: string, slot: LookSlot
 	})
 }
 
-/** Clip / ILU / `db_loop` layers a preview may clone on `slot` (vMix drops db_loop — it is phase-locked). */
-export function idleLookMediaLayers(slot: LookSlot, vmixProgram: boolean): CasparCGLayers[] {
+/** Clip / ILU layers a preview may clone on `slot` (db_loop is excluded — it is phase-locked). */
+export function idleLookMediaLayers(slot: LookSlot): CasparCGLayers[] {
 	const layers = getLookLayers(slot)
-	return vmixProgram ? [layers.clip, layers.ilu] : [layers.clip, layers.ilu, layers.doubleBoxLoop]
+	return [layers.clip, layers.ilu]
 }
 
 /**
  * Look slots on which `pieces` carry live look MEDIA — the channel currently on
- * PGM. EMPTY clears and (vMix) the phase-locked opacity-0 `db_loop` re-assert
- * don't count: they are placeholders, not the live signal. On vMix a look can
+ * PGM. EMPTY clears and the phase-locked opacity-0 `db_loop` re-assert
+ * don't count: they are placeholders, not the live signal. A look can
  * also hold program with no Caspar MEDIA at all (camera-only parts drive the
  * vMix input directly), so a `vmix_me_program` object targeting a look input
  * marks that slot live too.
@@ -2530,17 +2014,11 @@ export function liveLookSlotsForPieces(
 	pieces: ReadonlyArray<{
 		content?: { timelineObjects?: ReadonlyArray<{ layer?: unknown; content?: unknown }> }
 	}>,
-	vmixProgram: boolean,
 	vmixLookInputs?: { a: number | undefined; b: number | undefined }
 ): Set<LookSlot> {
 	const liveLayers = (slot: LookSlot): Set<string> => {
 		const layers = getLookLayers(slot)
-		return new Set<string>(
-			(vmixProgram
-				? [layers.clip, layers.camera, layers.ilu]
-				: [layers.clip, layers.camera, layers.ilu, layers.doubleBoxLoop]
-			).map(String)
-		)
+		return new Set<string>([layers.clip, layers.camera, layers.ilu].map(String))
 	}
 	const liveA = liveLayers('A')
 	const liveB = liveLayers('B')
@@ -2554,7 +2032,7 @@ export function liveLookSlotsForPieces(
 				else if (liveB.has(layer)) slots.add('B')
 				continue
 			}
-			if (vmixProgram && vmixLookInputs && layer === (VMixLayers.VMixMeProgram as string)) {
+			if (vmixLookInputs && layer === (VMixLayers.VMixMeProgram as string)) {
 				const program = obj.content as TSR.TimelineContentVMixProgram | undefined
 				if (
 					program?.deviceType === TSR.DeviceType.VMIX &&
@@ -2977,8 +2455,6 @@ export async function ensureNextWipeUsesIdleLookSlot(
 	>,
 	config: StudioConfig
 ): Promise<boolean> {
-	if (!usesVmixProgram(config)) return false
-
 	const [currentPartInstance, nextPartInstance] = await Promise.all([
 		context.getPartInstance('current'),
 		context.getPartInstance('next'),
@@ -3163,6 +2639,74 @@ export async function ensureNextWipeUsesIdleLookSlot(
 	return true
 }
 
+const WIPE_MUTES_STASH = 'wipeMutesStash'
+
+/**
+ * Runtime half of the same-input wipe check. TSR sends no transition when a
+ * wiped Take keeps the vMix PROGRAM input, so the stinger never airs — and the
+ * wipe's Sisyfos ForceMute window would mute audio with no visual. Generation
+ * only knows editorial order; here the actual current to next transition decides.
+ * Equal input (and not a look input, which the slot repair handles): move the
+ * ForceMute objects into a stash on the wipe piece and drop them from the
+ * timeline. Otherwise (different input, no current part, re-next) restore them.
+ * Idempotent across repeated onSetAsNext runs.
+ */
+export async function syncWipeMutesForTransition(
+	context: Pick<IOnSetAsNextContext, 'getPartInstance' | 'getPieceInstances' | 'updatePieceInstance'>,
+	config: StudioConfig
+): Promise<void> {
+	const [currentPartInstance, nextPartInstance] = await Promise.all([
+		context.getPartInstance('current'),
+		context.getPartInstance('next'),
+	])
+	if (!nextPartInstance) return
+	const [currentPieceInstances, nextPieceInstances] = await Promise.all([
+		context.getPieceInstances('current'),
+		context.getPieceInstances('next'),
+	])
+	const wipeInstances = nextPieceInstances.filter(
+		(instance) =>
+			!instance.infinite?.fromPreviousPart && instance.piece.sourceLayerId === (SourceLayer.PgmWipe as string)
+	)
+	if (!wipeInstances.length) return
+
+	const currentInput = currentPartInstance
+		? vmixProgramInputForPieces(currentPieceInstances.map((instance) => instance.piece))
+		: undefined
+	const nextInput = vmixProgramInputForPieces(nextPieceInstances.map((instance) => instance.piece))
+	const isLookInput = nextInput === getVmixLookInput(config, 'A') || nextInput === getVmixLookInput(config, 'B')
+	const suppress = currentInput !== undefined && nextInput !== undefined && currentInput === nextInput && !isLookInput
+
+	type Objects = NonNullable<IBlueprintPiece['content']['timelineObjects']>
+	type StashedContent = IBlueprintPiece['content'] & { [WIPE_MUTES_STASH]?: Objects }
+	const isMute = (obj: { layer: unknown }): boolean => String(obj.layer) === (SisyfosLayers.ForceMute as string)
+
+	for (const instance of wipeInstances) {
+		const content = instance.piece.content as StashedContent
+		const stash = content[WIPE_MUTES_STASH]
+		const objects = content.timelineObjects ?? []
+		if (suppress && stash === undefined) {
+			const mutes = objects.filter(isMute)
+			if (!mutes.length) continue
+			await context.updatePieceInstance(instance._id, {
+				content: {
+					...content,
+					timelineObjects: objects.filter((obj) => !isMute(obj)),
+					[WIPE_MUTES_STASH]: mutes,
+				} as StashedContent,
+			})
+		} else if (!suppress && stash !== undefined) {
+			await context.updatePieceInstance(instance._id, {
+				content: {
+					...content,
+					timelineObjects: [...objects, ...stash],
+					[WIPE_MUTES_STASH]: undefined,
+				} as StashedContent,
+			})
+		}
+	}
+}
+
 /**
  * Paused **foreground** preview of the next part's clip / ILU / `db_loop` on the
  * off-air look channel — the runtime half. Sofie lookahead can only arm nextUp
@@ -3217,16 +2761,13 @@ export async function armIdleLookPreviewForNext(
 		}
 	}
 
-	const vmixProgram = usesVmixProgram(config)
-	const offAirMs = vmixProgram
-		? vmixOutgoingOffAirMs(
-				config,
-				(currentPartInstance.part.inTransition?.blockTakeDuration ?? 0) > 0,
-				LOOK_HARD_CUT_KEEPALIVE_MS
-			)
-		: Math.max(0, Math.floor(currentPartInstance.part.inTransition?.previousPartKeepaliveDuration ?? 0))
+	const offAirMs = vmixOutgoingOffAirMs(
+		config,
+		(currentPartInstance.part.inTransition?.blockTakeDuration ?? 0) > 0,
+		LOOK_HARD_CUT_KEEPALIVE_MS
+	)
 	const previewStartMs = offAirMs + IDLE_LOOK_PREVIEW_REARM_DELAY_MS
-	const previewPriority = vmixProgram ? 1 : 3
+	const previewPriority = 1
 
 	const previewObjects: TimelineBlueprintExt[] = []
 	const seenLayers = new Set<string>()
@@ -3253,13 +2794,11 @@ export async function armIdleLookPreviewForNext(
 		// The next part's look media layers already carry the slot it claimed at
 		// generation (A/B remapped layer ids) — take the slot they target.
 		const nextSlot: LookSlot | undefined = nextObjects.some(
-			(obj) => isLookMedia(obj) && idleLookMediaLayers('A', vmixProgram).includes(obj.layer as CasparCGLayers)
+			(obj) => isLookMedia(obj) && idleLookMediaLayers('A').includes(obj.layer as CasparCGLayers)
 		)
 			? 'A'
 			: nextObjects.some(
-						(obj) =>
-							isLookMedia(obj) &&
-							idleLookMediaLayers('B', vmixProgram).includes(obj.layer as CasparCGLayers)
+						(obj) => isLookMedia(obj) && idleLookMediaLayers('B').includes(obj.layer as CasparCGLayers)
 				  )
 				? 'B'
 				: undefined
@@ -3267,13 +2806,12 @@ export async function armIdleLookPreviewForNext(
 		// A previously-armed placeholder must not count as live media for the guard.
 		const liveSlots = liveLookSlotsForPieces(
 			currentPieces.filter((instance) => instance._id !== previewInstance._id).map((instance) => instance.piece),
-			vmixProgram,
-			vmixProgram ? { a: config.vmixProgram?.lookAInput, b: config.vmixProgram?.lookBInput } : undefined
+			{ a: config.vmixProgram?.lookAInput, b: config.vmixProgram?.lookBInput }
 		)
 
 		if (nextSlot && !liveSlots.has(nextSlot)) {
 			previewSlot = nextSlot
-			const targetLayers = idleLookMediaLayers(nextSlot, vmixProgram).map(String)
+			const targetLayers = idleLookMediaLayers(nextSlot).map(String)
 			for (const obj of nextObjects) {
 				if (!isLookMedia(obj) || !targetLayers.includes(String(obj.layer)) || seenLayers.has(String(obj.layer)))
 					continue
@@ -3299,35 +2837,33 @@ export async function armIdleLookPreviewForNext(
 			// off-air channel is already dressed through prep instead of popping
 			// the frame on at the Take's wipe. Opacity 1 distinguishes the claimed
 			// frame object from a non-frame part's opacity-0 _db_loop_hold.
-			if (vmixProgram) {
-				const frameLayer = String(getLookLayers(nextSlot).doubleBoxLoop)
-				const ownsFrame = nextObjects.some((obj) => {
-					if (String(obj.layer) !== frameLayer || seenLayers.has(frameLayer)) return false
-					const content = obj.content as TSR.TimelineContentCCGMedia | undefined
-					return (
-						isCasparMedia(content ?? {}) &&
-						content?.file === toCasparPlayPath(DOUBLEBOX_LOOP_FILE) &&
-						content?.mixer?.opacity === 1
-					)
-				})
-				if (ownsFrame) {
-					seenLayers.add(frameLayer)
-					previewObjects.push(
-						literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-							id: '',
-							enable: { start: previewStartMs },
-							layer: getLookLayers(nextSlot).doubleBoxLoop,
-							priority: previewPriority,
-							content: {
-								deviceType: TSR.DeviceType.CASPARCG,
-								type: TSR.TimelineContentTypeCasparCg.MEDIA,
-								file: toCasparPlayPath(DOUBLEBOX_LOOP_FILE),
-								loop: true,
-								mixer: { opacity: 1 },
-							},
-						})
-					)
-				}
+			const frameLayer = String(getLookLayers(nextSlot).doubleBoxLoop)
+			const ownsFrame = nextObjects.some((obj) => {
+				if (String(obj.layer) !== frameLayer || seenLayers.has(frameLayer)) return false
+				const content = obj.content as TSR.TimelineContentCCGMedia | undefined
+				return (
+					isCasparMedia(content ?? {}) &&
+					content?.file === toCasparPlayPath(DOUBLEBOX_LOOP_FILE) &&
+					content?.mixer?.opacity === 1
+				)
+			})
+			if (ownsFrame) {
+				seenLayers.add(frameLayer)
+				previewObjects.push(
+					literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
+						id: '',
+						enable: { start: previewStartMs },
+						layer: getLookLayers(nextSlot).doubleBoxLoop,
+						priority: previewPriority,
+						content: {
+							deviceType: TSR.DeviceType.CASPARCG,
+							type: TSR.TimelineContentTypeCasparCg.MEDIA,
+							file: toCasparPlayPath(DOUBLEBOX_LOOP_FILE),
+							loop: true,
+							mixer: { opacity: 1 },
+						},
+					})
+				)
 			}
 
 			// Pocasie cold-loads its CEF for ~5 s — arm it on the idle channel with
@@ -3352,28 +2888,23 @@ export async function armIdleLookPreviewForNext(
 
 			// vMix: also clone the next part's look-INPUT object onto the target input
 			// at the same start so the camera is pre-positioned off-air with the media.
-			if (vmixProgram) {
-				vmixTargetLayer = nextSlot === 'A' ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB
-				const sourceInput = nextObjects.find((obj) => {
-					if (String(obj.layer) !== (vmixTargetLayer as string)) return false
-					const content = obj.content as TSR.TimelineContentVMixInput | undefined
-					return (
-						content?.deviceType === TSR.DeviceType.VMIX &&
-						content.type === TSR.TimelineContentTypeVMix.INPUT
-					)
-				})
-				if (sourceInput) {
-					clonedInput = true
-					previewObjects.push(
-						literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
-							id: '',
-							enable: { start: previewStartMs },
-							layer: vmixTargetLayer,
-							priority: sourceInput.priority ?? previewPriority,
-							content: { ...(sourceInput.content as TSR.TimelineContentVMixInput) },
-						})
-					)
-				}
+			vmixTargetLayer = nextSlot === 'A' ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB
+			const sourceInput = nextObjects.find((obj) => {
+				if (String(obj.layer) !== (vmixTargetLayer as string)) return false
+				const content = obj.content as TSR.TimelineContentVMixInput | undefined
+				return content?.deviceType === TSR.DeviceType.VMIX && content.type === TSR.TimelineContentTypeVMix.INPUT
+			})
+			if (sourceInput) {
+				clonedInput = true
+				previewObjects.push(
+					literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
+						id: '',
+						enable: { start: previewStartMs },
+						layer: vmixTargetLayer,
+						priority: sourceInput.priority ?? previewPriority,
+						content: { ...(sourceInput.content as TSR.TimelineContentVMixInput) },
+					})
+				)
 			}
 		}
 	}
@@ -3382,37 +2913,35 @@ export async function armIdleLookPreviewForNext(
 	// layers the preview covers are replaced at previewStartMs, while uncovered
 	// clears (CAM / L3D / stale layers) move to the same safe point.
 	if (previewObjects.length > 0 && previewSlot) {
-		if (vmixProgram) {
-			// The delayed EMPTYs also used to stop the outgoing clip/ILU audio at
-			// offAirMs — hold the off-air look INPUT muted for the delay window so
-			// the still-playing media cannot leak audio onto the program bus.
-			const audioLayer = previewSlot === 'A' ? VMixLayers.VMixLookInputAAudio : VMixLayers.VMixLookInputBAudio
-			previewObjects.push(
-				literal<TimelineBlueprintExt<TSR.TimelineContentVMixAudio>>({
-					id: '',
-					enable: { start: offAirMs, duration: IDLE_LOOK_PREVIEW_REARM_DELAY_MS },
-					layer: audioLayer,
-					priority: previewPriority,
-					content: {
-						deviceType: TSR.DeviceType.VMIX,
-						type: TSR.TimelineContentTypeVMix.AUDIO,
-						muted: true,
-					},
-				}),
-				literal<TimelineBlueprintExt<TSR.TimelineContentVMixAudio>>({
-					id: '',
-					enable: { start: previewStartMs },
-					layer: audioLayer,
-					priority: previewPriority,
-					content: {
-						deviceType: TSR.DeviceType.VMIX,
-						type: TSR.TimelineContentTypeVMix.AUDIO,
-						muted: false,
-						audioBuses: 'M,A',
-					},
-				})
-			)
-		}
+		// The delayed EMPTYs also used to stop the outgoing clip/ILU audio at
+		// offAirMs — hold the off-air look INPUT muted for the delay window so
+		// the still-playing media cannot leak audio onto the program bus.
+		const audioLayer = previewSlot === 'A' ? VMixLayers.VMixLookInputAAudio : VMixLayers.VMixLookInputBAudio
+		previewObjects.push(
+			literal<TimelineBlueprintExt<TSR.TimelineContentVMixAudio>>({
+				id: '',
+				enable: { start: offAirMs, duration: IDLE_LOOK_PREVIEW_REARM_DELAY_MS },
+				layer: audioLayer,
+				priority: previewPriority,
+				content: {
+					deviceType: TSR.DeviceType.VMIX,
+					type: TSR.TimelineContentTypeVMix.AUDIO,
+					muted: true,
+				},
+			}),
+			literal<TimelineBlueprintExt<TSR.TimelineContentVMixAudio>>({
+				id: '',
+				enable: { start: previewStartMs },
+				layer: audioLayer,
+				priority: previewPriority,
+				content: {
+					deviceType: TSR.DeviceType.VMIX,
+					type: TSR.TimelineContentTypeVMix.AUDIO,
+					muted: false,
+					audioBuses: 'M,A',
+				},
+			})
+		)
 		const offAirLayers = new Set(Object.values<CasparCGLayers>(getLookLayers(previewSlot)).map(String))
 		const newStash: Record<string, PieceTimelineObjects> = {}
 		const mutations: Array<{
@@ -3561,7 +3090,7 @@ function buildL3dLayerClearObjects(
 }
 
 /**
- * Full logical CLEAR of the Full look (ch4): EMPTY leftover SYN/CAM/`db_loop` so
+ * Full logical CLEAR of the Full look: EMPTY leftover SYN/CAM/`db_loop` so
  * `wipe_pocasie` cannot keep the last sport VID playing under weather HTML.
  * Weather keeps ILU (`bg_pocasie`) + L3D; those layers are not EMPTYed for the part.
  * When `clipClearMs` is set, clip EMPTY is finite so {@link createFullBgLoopPiece} can
@@ -3615,7 +3144,7 @@ function appendPgmLayerClearPiece(
 		literal<IBlueprintPiece>({
 			enable: { start: 0 },
 			externalId: `${partExternalId}_l3d_clear`,
-			name: clearsL3d ? 'L3D CLEAR (auto-hide previous)' : 'Look CLEAR (ch4 layers)',
+			name: clearsL3d ? 'L3D CLEAR (auto-hide previous)' : 'Look CLEAR',
 			lifespan: PieceLifespan.WithinPart,
 			sourceLayerId: SourceLayer.PgmLayerClear,
 			outputLayerId: getOutputLayerForSourceLayer(SourceLayer.PgmLayerClear),
@@ -3649,7 +3178,6 @@ export function applyLookMediaPostroll(pieces: IBlueprintPiece[], postrollMs: nu
 		const keepPicture = objects.some((obj) => {
 			const layer = String(obj.layer)
 			const content = obj.content as { type?: string; file?: string }
-			if (isPgmRouteLayer(layer) && isCasparMedia(content)) return true
 			if (!isLookComposeLayer(layer) || L3D_TEMPLATE_LAYERS.has(layer)) return false
 			if (!isCasparMedia(content)) return false
 			if (content.file === 'EMPTY') return false
@@ -3672,12 +3200,9 @@ export function raiseLookMediaPostrollForNextKeepalive(
 	parts: Array<{ part: IBlueprintPart; pieces: IBlueprintPiece[] }>,
 	config: StudioConfig
 ): void {
-	const vmixProgram = usesVmixProgram(config)
-	const vmixLookInputs = vmixProgram
-		? { a: config.vmixProgram?.lookAInput, b: config.vmixProgram?.lookBInput }
-		: undefined
+	const vmixLookInputs = { a: config.vmixProgram?.lookAInput, b: config.vmixProgram?.lookBInput }
 	const liveSlot = (pieces: IBlueprintPiece[]): LookSlot | undefined => {
-		const slots = liveLookSlotsForPieces(pieces, vmixProgram, vmixLookInputs)
+		const slots = liveLookSlotsForPieces(pieces, vmixLookInputs)
 		return slots.size === 1 ? [...slots][0] : undefined
 	}
 
@@ -3701,13 +3226,11 @@ export function raiseLookMediaPostrollForNextKeepalive(
 			const crossSlot = currentSlot && nextSlot && currentSlot !== nextSlot
 			// Cross-slot re-arm lands at offAirMs + delay — same derivation as
 			// armIdleLookPreviewForNext on the incoming part.
-			const offAirMs = vmixProgram
-				? vmixOutgoingOffAirMs(
-						config,
-						(nextPart?.inTransition?.blockTakeDuration ?? 0) > 0,
-						LOOK_HARD_CUT_KEEPALIVE_MS
-					)
-				: Math.max(0, Math.floor(nextPart?.inTransition?.previousPartKeepaliveDuration ?? 0))
+			const offAirMs = vmixOutgoingOffAirMs(
+				config,
+				(nextPart?.inTransition?.blockTakeDuration ?? 0) > 0,
+				LOOK_HARD_CUT_KEEPALIVE_MS
+			)
 			const minPostroll = crossSlot
 				? Math.max(nextKeepalive, offAirMs + IDLE_LOOK_PREVIEW_REARM_DELAY_MS)
 				: nextKeepalive

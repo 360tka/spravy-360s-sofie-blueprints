@@ -12,7 +12,7 @@ import { CasparCGLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType } from '../common/definitions/objects.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -59,7 +59,6 @@ describe('intro overlay + bg-loop layered videos', () => {
 
 		expect(introTl?.layer).toBe(CasparCGLayers.CasparCGPgmIntroPlayer)
 		expect(introPiece?.sourceLayerId).toBe(SourceLayer.PgmIntro)
-		expect(introPiece?.sourceLayerId).not.toBe(SourceLayer.Titles)
 		expect(introPiece?.content.ignoreMediaObjectStatus).toBe(true)
 
 		// Caspar PLAY omits extension; Package Manager must look up the real .mov on disk.
@@ -186,7 +185,7 @@ describe('intro overlay + bg-loop layered videos', () => {
 		const introPart = segment.parts.find((part) => part.payload.name === 'Intro')
 		const layered = parseLayeredVideosFromObjects(
 			{ getHashId: (s: string) => s } as never,
-			hybridCasparConfig,
+			baseStudioConfig,
 			introPart?.objects ?? []
 		)
 		// Smoke Intro: overlay only (no bg-loop / wipe on this part).

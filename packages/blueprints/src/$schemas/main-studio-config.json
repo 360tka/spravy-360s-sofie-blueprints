@@ -24,9 +24,9 @@
 					"ui:category": "Vision Mixer",
 					"ui:title": "Vision Mixer Device",
 					"title": "VisionMixerDevice",
-					"enum": ["Atem", "Vmix"],
-					"tsEnumNames": ["Atem", "VMix"],
-					"default": "Atem"
+					"enum": ["Vmix"],
+					"tsEnumNames": ["VMix"],
+					"default": "Vmix"
 				},
 				"host": {
 					"type": "string",
@@ -39,8 +39,8 @@
 					"type": "integer",
 					"description": "Port of the vision mixer",
 					"ui:title": "Port",
-					"ui:description": "Port of the vision mixer (ATEM 9910, vMix TCP API 8099)",
-					"default": 9910
+					"ui:description": "Port of the vMix TCP API (default 8099)",
+					"default": 8099
 				}
 			},
 			"required": ["deviceId", "type", "host", "port"],
@@ -102,7 +102,7 @@
 				"hypercomposed": {
 					"type": "object",
 					"title": "HypercomposedChannels",
-					"description": "LED, PGM route bus, and BG look CasparCG channels for hypercomposed playout",
+					"description": "LED, clean-GFX (PGM) and BG look CasparCG channels (optional settings bag; defaults apply)",
 					"ui:category": "Output topology",
 					"ui:title": "Hypercomposed output channels",
 					"properties": {
@@ -116,30 +116,23 @@
 						"pgmChannel": {
 							"type": "integer",
 							"minimum": 1,
-							"default": 2,
+							"default": 4,
 							"ui:title": "PGM channel",
-							"ui:description": "CasparCG channel with the route bus + persistent overlays (logo-bug, intro). Story looks are composed on BG A/B, not here. vMix studios: clean-GFX channel only (logo, countup, intro/outro, look L3Ds) keyed over the vMix program — no routes or wipes."
+							"ui:description": "Clean-GFX channel (logo, countup, intro/outro, headline L3Ds) keyed over the vMix program (default 4; NDI into the clean-GFX input). Story looks are composed on BG A/B, not here."
 						},
 						"bgChannelA": {
 							"type": "integer",
 							"minimum": 1,
-							"default": 3,
+							"default": 2,
 							"ui:title": "BG look channel A",
-							"ui:description": "Render-only Caspar channel that pre-builds look A (e.g. DoubleBox). No Screen/NDI/SDI consumer in caspar.config."
+							"ui:description": "Caspar channel that pre-builds look A (default 2); needs an NDI consumer feeding the look A vMix feed input."
 						},
 						"bgChannelB": {
 							"type": "integer",
 							"minimum": 1,
-							"default": 4,
+							"default": 3,
 							"ui:title": "BG look channel B",
-							"ui:description": "Render-only Caspar channel that pre-builds look B (e.g. fullscreen SYN/VT). Ping-pongs with A so the on-air look is never rebuilt under the PGM route."
-						},
-						"camIngestChannel": {
-							"type": "integer",
-							"minimum": 1,
-							"default": 5,
-							"ui:title": "CAM ingest channel",
-							"ui:description": "Render-only helper that permanently holds DeckLink / dshow (sole EnableVideoInput). Look A/B camera layers PLAY route://N from this channel. caspar.config needs ≥5 channels or PLAY/LOADBG on this index returns 400. Unused on vMix studios (vMix owns the camera)."
+							"ui:description": "Caspar channel that pre-builds look B (default 3); needs an NDI consumer feeding the look B vMix feed input. Ping-pongs with A so the on-air look is never rebuilt while on air."
 						},
 						"lookPrerollMs": {
 							"type": "integer",
@@ -148,85 +141,38 @@
 							"ui:title": "BG look preroll (ms)",
 							"ui:description": "How long wiped Takes wait so the next BG look can cue CEF + clips. v1 uses this fixed preroll (lookahead PRELOAD also fills the idle BG channel). Set 0 to rely on lookahead only."
 						},
-						"pgmCameraProducer": {
-							"type": "string",
-							"ui:title": "PGM camera producer",
-							"ui:description": "Caspar producer for CAM1 from this field only (never hardcoded). Opened once on camIngestChannel (default 5); look layers use MEDIA route://5 with FILL — never a second DECKLINK/dshow on 3-115/4-115. dshow://video=… → MEDIA on ingest. DECKLINK DEVICE N FORMAT … → TSR INPUT on ingest (PlayDecklink). AMCP must include DEVICE — sofie-core Yarn-patches casparcg-connection so PlayDecklink emits DECKLINK DEVICE <n>; rebuild/restart playout-gateway to pick that up (blueprint re-upload alone is not enough). After any change: re-upload blueprints if needed, then Reset Rundown / re-activate so ingest baseline + look routes regenerate."
-						},
-						"pgmCameraVideoFilter": {
-							"type": "string",
-							"ui:title": "PGM camera video filter (VF)",
-							"ui:description": "Optional libavfilter for the CAM ingest producer (Caspar VF), e.g. scale=1280:720. Applied on the ingest channel only."
-						},
 						"debugChannelLabels": {
 							"type": "boolean",
 							"default": false,
 							"ui:title": "Debug channel labels",
-							"ui:description": "Testing only: burn-in labels on layer 990 of each Caspar channel (1. LED / 2. PGM / 3. DoubleBox / 4. Full / 5. CAM) via gfx/debug-channel-label. Copy the megarepo template into Caspar template-path before enabling."
+							"ui:description": "Testing only: burn-in labels on layer 990 of each Caspar channel numbered with the resolved channels (default 1. LED / 4. PGM / 2. DoubleBox / 3. Full) via gfx/debug-channel-label. Copy the megarepo template into Caspar template-path before enabling."
+						},
+						"camIngestChannel": {
+							"type": "integer",
+							"minimum": 1,
+							"description": "Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.",
+							"ui:title": "camIngestChannel (deprecated, ignored)",
+							"ui:description": "Ignored. Kept only so existing studio configs still validate; safe to delete."
+						},
+						"pgmCameraProducer": {
+							"type": "string",
+							"description": "Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.",
+							"ui:title": "pgmCameraProducer (deprecated, ignored)",
+							"ui:description": "Ignored. Kept only so existing studio configs still validate; safe to delete."
+						},
+						"pgmCameraVideoFilter": {
+							"type": "string",
+							"description": "Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.",
+							"ui:title": "pgmCameraVideoFilter (deprecated, ignored)",
+							"ui:description": "Ignored. Kept only so existing studio configs still validate; safe to delete."
 						}
 					},
-					"required": ["ledChannel", "pgmChannel"],
+					"required": [],
 					"additionalProperties": false
 				}
 			},
 			"required": ["host", "port"],
 			"additionalProperties": false
-		},
-		"atemSources": {
-			"type": "object",
-			"ui:title": "Atem Sources",
-			"ui:description": "Description of Atem inputs i.e. cameras, remotes etc.",
-			"ui:category": "Inputs",
-			"default": {},
-			"patternProperties": {
-				"": {
-				"type": "object",
-				"title": "InputConfig",
-				"properties": {
-					"input": {
-						"type": "integer",
-						"ui:title": "Input",
-						"ui:description": "Input number on the atem, see https://atem.julusian.dev/enums#videosource",
-						"ui:summaryTitle": "Input",
-						"default": 1
-					},
-					"type": {
-						"$ref": "#/$defs/SourceType"
-					}
-				},
-					"required": ["input", "type"]
-				}
-			}
-		},
-		"atemOutputs": {
-			"type": "object",
-			"ui:title": "Atem Outputs",
-			"ui:description": "Description of Atem outputs / auxes",
-			"ui:category": "Outputs",
-			"default": {},
-			"patternProperties": {
-				"": {
-				"type": "object",
-				"title": "OutputConfig",
-				"properties": {
-					"output": {
-						"type": "integer",
-						"ui:title": "Output",
-						"ui:description": "Aux number on the atem",
-						"ui:summaryTitle": "Output",
-						"default": 1
-					},
-					"source": {
-						"type": "integer",
-						"ui:title": "Source",
-						"ui:description": "Source number, see https://atem.julusian.dev/enums#videosource",
-						"ui:summaryTitle": "Source",
-						"default": 1
-					}
-				},
-					"required": ["output", "source"]
-				}
-			}
 		},
 		"vmixSources": {
 			"type": "object",
@@ -294,7 +240,7 @@
 			"description": "vMix program bus input numbers",
 			"ui:category": "Vision Mixer Device",
 			"ui:title": "vMix program inputs",
-			"ui:description": "vMix input numbers that own the program bus. Used only when visionMixer.type = Vmix with Caspar hypercomposed output (vMix switches between the Caspar-rendered looks, keys clean GFX as Overlay 1, and plays the kolíska beds).",
+			"ui:description": "vMix input numbers that own the program bus (vMix switches between the Caspar-rendered looks, keys clean GFX as Overlay 1, and plays the kolíska beds).",
 			"properties": {
 				"cameraInput": {
 					"type": "integer",
@@ -306,35 +252,35 @@
 				"lookAInput": {
 					"type": "integer",
 					"ui:title": "Look A input",
-					"ui:description": "vMix input number the PROGRAM bus switches to for look A. When lookAFeedInput is set, this must be a composite (Virtual / multiview) input — blueprints place the camera on layer 1 and the NDI look feed on layer 2 above it. When lookAFeedInput is 0, this input is the NDI feed itself and the camera sits on layer 1 above it (legacy mode).",
+					"ui:description": "vMix input number the PROGRAM bus switches to for look A. This must be a composite (Virtual / multiview) input — blueprints place the camera on layer 1 and the NDI look feed (lookAFeedInput) on layer 2 above it.",
 					"minimum": 1,
 					"default": 2
 				},
 				"lookBInput": {
 					"type": "integer",
 					"ui:title": "Look B input",
-					"ui:description": "vMix input number the PROGRAM bus switches to for look B. Same composite-input contract as lookAInput (camera layer 1 under the NDI feed on layer 2 when lookBFeedInput is set).",
+					"ui:description": "vMix input number the PROGRAM bus switches to for look B. Same composite-input contract as lookAInput (camera layer 1 under the NDI feed on layer 2).",
 					"minimum": 1,
 					"default": 3
 				},
 				"lookAFeedInput": {
 					"type": "integer",
 					"ui:title": "Look A feed input",
-					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar BG look A channel — placed on layer 2 of lookAInput ABOVE the camera layer so graphics key over the camera through the transparent cutout. Set 0 — or the same value as lookAInput — to disable the feed overlay (legacy: camera layers on top of the look feed).",
+					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar BG look A channel — placed on layer 2 of lookAInput ABOVE the camera layer so graphics key over the camera through the transparent cutout. Required: must be a vMix input other than lookAInput (0 or the same value is a misconfiguration, flagged by config validation, and look A airs without its look feed).",
 					"minimum": 0,
 					"default": 0
 				},
 				"lookBFeedInput": {
 					"type": "integer",
 					"ui:title": "Look B feed input",
-					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar BG look B channel — placed on layer 2 of lookBInput above the camera. Set 0 — or the same value as lookBInput — to disable (legacy cam-on-top mode).",
+					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar BG look B channel — placed on layer 2 of lookBInput above the camera. Required: must be a vMix input other than lookBInput (0 or the same value is a misconfiguration, flagged by config validation).",
 					"minimum": 0,
 					"default": 0
 				},
 				"cleanGfxInput": {
 					"type": "integer",
 					"ui:title": "Clean GFX input",
-					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar PGM / clean-GFX channel. Keyed as the baseline Overlay 1.",
+					"ui:description": "vMix input number fed (e.g. via NDI) by the Caspar clean-GFX channel. Keyed as the baseline Overlay 1.",
 					"minimum": 1,
 					"default": 4
 				},
@@ -409,7 +355,7 @@
 				"headlineSfxVolume": {
 					"type": "number",
 					"ui:title": "Headline SFX volume",
-					"ui:description": "Caspar mixer volume (0–1) for the headline sting (assets/headline_sfx) on the PGM + LED bed layers. Unset: 0.5 on vMix-program studios, 1 on other studios.",
+					"ui:description": "Caspar mixer volume (0–1) for the headline sting (assets/headline_sfx) on the PGM + LED bed layers. Unset: 0.5.",
 					"minimum": 0,
 					"maximum": 1
 				},
@@ -417,13 +363,6 @@
 					"type": "number",
 					"ui:title": "Countup volume",
 					"ui:description": "Legacy unused setting. The 360 counter is now the visual-only gfx/logo-counter HTML template and has no countup SFX.",
-					"minimum": 0,
-					"maximum": 1
-				},
-				"wipeSfxVolume": {
-					"type": "number",
-					"ui:title": "Wipe SFX volume",
-					"ui:description": "Caspar mixer volume (0–1) for wipe stings (wipes/wipe*) on the PGM EffectsPlayer. Unset: 1 (full). vMix stinger audio lives inside the vMix inputs — this does not affect vMix-program studios.",
 					"minimum": 0,
 					"maximum": 1
 				}
@@ -452,6 +391,40 @@
 			"default": 380,
 			"min": 0
 		},
+		"rehearsalCalibration": {
+			"type": "object",
+			"title": "RehearsalCalibrationConfig",
+			"description": "Rehearsal-only calibration frames (optional; defaults apply)",
+			"ui:category": "Output topology",
+			"ui:title": "Rehearsal calibration",
+			"ui:description": "Calibration objects shown from rundown activation until the first Take, in rehearsal only. Never shown on air.",
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"default": true,
+					"ui:title": "Enable rehearsal calibration",
+					"ui:description": "Master switch. Off removes the LED test frame, the look-B calibration frame and the look-B calibration camera."
+				},
+				"ledTestFrameFile": {
+					"type": "string",
+					"default": "assets/testframe",
+					"ui:title": "LED test frame file",
+					"ui:description": "CasparCG media path (no extension) played on the LED channel for presenter alignment. Empty disables just this layer."
+				},
+				"lookFrameFile": {
+					"type": "string",
+					"default": "loops/db_loop",
+					"ui:title": "Look-B calibration frame file",
+					"ui:description": "CasparCG media path (no extension) looped on the look-B channel to check DoubleBox framing on PGM. Empty disables just this layer."
+				},
+				"cameraOnLookB": {
+					"type": "boolean",
+					"default": true,
+					"ui:title": "Calibration camera on look B",
+					"ui:description": "Show the camera under the look-B feed, framed into the DoubleBox window, while rehearsing (vMix only)."
+				}
+			}
+		},
 		"casparcgMediaFolder": {
 			"type": "string",
 			"ui:title": "CasparCG media folder",
@@ -479,8 +452,6 @@
 		"casparcgLatency",
 		"sisyfosSources",
 		"vmixSources",
-		"atemOutputs",
-		"atemSources",
 		"vmixProgram",
 		"visionMixer",
 		"audioMixer",

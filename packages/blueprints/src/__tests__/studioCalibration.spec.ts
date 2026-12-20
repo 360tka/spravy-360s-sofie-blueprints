@@ -7,7 +7,6 @@ import {
 	IOnTakeContext,
 	ITimelineEventContext,
 	PieceLifespan,
-	TimelineObjClassesCore,
 	TSR,
 } from '@sofie-automation/blueprints-integration'
 
@@ -23,21 +22,16 @@ import {
 	createVmixRecordingPiece,
 	LED_TEST_FRAME_FILE,
 } from '../base/showstyle/helpers/studioCalibration.js'
-import { createPgmCameraTimelineObjects } from '../base/showstyle/part-adapters/camera.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { getCasparCGMappings } from '../base/studio/applyConfig/mappings/casparcg.js'
-import {
-	PGM_DOUBLEBOX_CAMERA_FILL,
-	PGM_FULLSCREEN_CAMERA_FILL,
-} from '../base/studio/applyConfig/mappings/casparcgLayers.js'
 import { getVMixMappings } from '../base/studio/applyConfig/mappings/vmix.js'
 import { TimelineBlueprintExt } from '../base/studio/customTypes.js'
 import { StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
 import { CasparCGLayers, VMixLayers } from '../base/studio/layers.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -45,10 +39,10 @@ import {
 } from './helpers/smokeRundownIngest.js'
 
 const vmixStudioConfig: StudioConfig = {
-	...hybridCasparConfig,
+	...baseStudioConfig,
 	visionMixer: { type: VisionMixerDevice.VMix, host: '127.0.0.1', port: 8088, deviceId: 'vmix0' },
 	casparcg: {
-		...hybridCasparConfig.casparcg,
+		...baseStudioConfig.casparcg,
 		hypercomposed: { ledChannel: 1, pgmChannel: 4, bgChannelA: 2, bgChannelB: 3 },
 	},
 	vmixSources: {},
@@ -90,7 +84,7 @@ function baselineObjects(config: StudioConfig): TimelineBlueprintExt[] {
 
 describe('studio calibration baseline', () => {
 	it('LED + look-B carry the calibration frame on hypercomposed Caspar studios', () => {
-		const objs = baselineObjects(hybridCasparConfig)
+		const objs = baselineObjects(baseStudioConfig)
 		expect(objs.find((obj) => obj.layer === CasparCGLayers.CasparCGLedTestframe)?.content).toMatchObject({
 			type: TSR.TimelineContentTypeCasparCg.MEDIA,
 			file: LED_TEST_FRAME_FILE,
@@ -102,45 +96,12 @@ describe('studio calibration baseline', () => {
 		})
 	})
 
-	it('Caspar-switched studios route the live camera into the DoubleBox window on look B', () => {
-		const cam = baselineObjects(hybridCasparConfig).find((obj) => obj.layer === CasparCGLayers.CasparCGLookCalibCam)
-		expect((cam?.content as TSR.TimelineContentCCGMedia)?.file).toBe('route://5')
-		expect((cam?.content as TSR.TimelineContentCCGMedia)?.mixer?.fill).toMatchObject(PGM_DOUBLEBOX_CAMERA_FILL)
-	})
-
-	it('keeps the fullscreen look-B camera prewarmed but invisible during rehearsal calibration', () => {
-		const cams = baselineObjects(hybridCasparConfig).filter(
-			(obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraB
-		)
-		expect(cams).toHaveLength(2)
-		const rehearsal = cams.find(
-			(obj) => !Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownRehearsal}`
-		)
-		const active = cams.find(
-			(obj) => !Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownActive}`
-		)
-		expect((rehearsal?.content as TSR.TimelineContentCCGMedia)?.mixer).toMatchObject({
-			fill: PGM_FULLSCREEN_CAMERA_FILL,
-			opacity: 0,
-		})
-		expect((active?.content as TSR.TimelineContentCCGMedia)?.mixer).toMatchObject({
-			fill: PGM_FULLSCREEN_CAMERA_FILL,
-			opacity: 1,
-		})
-	})
-
-	it('editorial look cameras restore opacity over the hidden rehearsal prewarm', () => {
-		const obj = createPgmCameraTimelineObjects(hybridCasparConfig, 'fullscreen', 'A')[0]
-		expect((obj?.content as TSR.TimelineContentCCGMedia)?.mixer).toMatchObject({ opacity: 1 })
-	})
-
 	it('vMix studios keep the calibration frame but move the camera onto look input B', () => {
 		const objs = baselineObjects(vmixStudioConfig)
 		expect(objs.find((obj) => obj.layer === CasparCGLayers.CasparCGLookCalibFrame)?.content).toMatchObject({
 			file: CALIBRATION_FRAME_FILE,
 		})
-		// No Caspar camera route on vMix studios — the camera is a vMix input.
-		expect(objs.find((obj) => obj.layer === CasparCGLayers.CasparCGLookCalibCam)).toBeUndefined()
+		// The camera is a vMix input, never a Caspar layer.
 		// Look B carries rehearsal + on-air variants; both keep the camera UNDER
 		// the feed on layer 2 — the db_loop frame inside the feed keys Cam1 into
 		// the DoubleBox window (never a cam-over-feed layer).
@@ -159,25 +120,88 @@ describe('studio calibration baseline', () => {
 		expect(layersA?.[3]).toBeUndefined()
 	})
 
-	it('calibration layers are mapped on LED 114 and BG B 114/119', () => {
-		const mappings = getCasparCGMappings({ studio: hybridCasparConfig })
+	it('calibration layers are mapped on LED 114 and BG B (channel 3) 119', () => {
+		const mappings = getCasparCGMappings({ studio: baseStudioConfig })
 		expect(mappings[CasparCGLayers.CasparCGLedTestframe]?.options).toMatchObject({ channel: 1, layer: 114 })
-		expect(mappings[CasparCGLayers.CasparCGLookCalibCam]?.options).toMatchObject({ channel: 4, layer: 114 })
-		expect(mappings[CasparCGLayers.CasparCGLookCalibFrame]?.options).toMatchObject({ channel: 4, layer: 119 })
+		expect(mappings[CasparCGLayers.CasparCGLookCalibFrame]?.options).toMatchObject({ channel: 3, layer: 119 })
+	})
+})
+
+describe('rehearsal calibration config', () => {
+	const withCalibration = (rehearsalCalibration: StudioConfig['rehearsalCalibration']): StudioConfig => ({
+		...vmixStudioConfig,
+		rehearsalCalibration,
+	})
+	const rehearsalLookB = (objs: TimelineBlueprintExt[]) =>
+		objs.filter((obj) => obj.layer === VMixLayers.VMixLookInputB)
+
+	it('defaults reproduce the historical frames and camera', () => {
+		for (const config of [vmixStudioConfig, withCalibration({})]) {
+			const objs = baselineObjects(config)
+			expect((objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)?.content as any).file).toBe(
+				'assets/testframe'
+			)
+			expect((objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)?.content as any).file).toBe(
+				'loops/db_loop'
+			)
+			expect(rehearsalLookB(objs)).toHaveLength(2)
+			expect(createStudioCalibrationClearPiece('p', config)?.content.timelineObjects).toHaveLength(3)
+		}
+	})
+
+	it('uses custom files', () => {
+		const objs = baselineObjects(withCalibration({ ledTestFrameFile: 'x/led', lookFrameFile: 'x/look' }))
+		expect(
+			(objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)?.content as TSR.TimelineContentCCGMedia)
+				.file
+		).toBe('x/led')
+		expect(
+			(
+				objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)
+					?.content as TSR.TimelineContentCCGMedia
+			).file
+		).toBe('x/look')
+	})
+
+	it('an empty file drops just that layer, in baseline and clear piece', () => {
+		const config = withCalibration({ ledTestFrameFile: '' })
+		const objs = baselineObjects(config)
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)).toBeUndefined()
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)).toBeDefined()
+		const layers = (createStudioCalibrationClearPiece('p', config)?.content.timelineObjects ?? []).map((o) =>
+			String(o.layer)
+		)
+		expect(layers).not.toContain(CasparCGLayers.CasparCGLedTestframe)
+		expect(layers).toContain(CasparCGLayers.CasparCGLookCalibFrame)
+	})
+
+	it('cameraOnLookB:false drops the rehearsal camera variant', () => {
+		const config = withCalibration({ cameraOnLookB: false })
+		expect(rehearsalLookB(baselineObjects(config))).toHaveLength(1)
+		const layers = (createStudioCalibrationClearPiece('p', config)?.content.timelineObjects ?? []).map((o) =>
+			String(o.layer)
+		)
+		expect(layers).not.toContain(VMixLayers.VMixLookInputB)
+	})
+
+	it('enabled:false emits no calibration objects and no clear piece', () => {
+		const config = withCalibration({ enabled: false })
+		const objs = baselineObjects(config)
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLedTestframe)).toBeUndefined()
+		expect(objs.find((o) => o.layer === CasparCGLayers.CasparCGLookCalibFrame)).toBeUndefined()
+		expect(rehearsalLookB(objs)).toHaveLength(1)
+		expect(createStudioCalibrationClearPiece('p', config)).toBeUndefined()
 	})
 })
 
 describe('studio calibration clear piece', () => {
 	it('EMPTYs all calibration layers, lasting until rundown end', () => {
 		const piece = createStudioCalibrationClearPiece('part1')
+		if (!piece) throw new Error('expected a clear piece')
 		expect(piece.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		const layers = (piece.content.timelineObjects ?? []).map((obj) => String(obj.layer))
 		expect(layers.sort()).toEqual(
-			[
-				CasparCGLayers.CasparCGLedTestframe,
-				CasparCGLayers.CasparCGLookCalibCam,
-				CasparCGLayers.CasparCGLookCalibFrame,
-			].sort()
+			[CasparCGLayers.CasparCGLedTestframe, CasparCGLayers.CasparCGLookCalibFrame].sort()
 		)
 		for (const obj of piece.content.timelineObjects ?? []) {
 			expect((obj.content as TSR.TimelineContentCCGMedia).file).toBe('EMPTY')
@@ -288,11 +312,6 @@ describe('vMix recording', () => {
 		await baseManifest.onTake?.(rehearsal.context, rehearsalState)
 		expect(rehearsal.inserted.filter((p) => p.name === 'vMix recording')).toHaveLength(0)
 		expect(rehearsalState.getKey('vmixRecordingStarted')).toBeUndefined()
-
-		// Non-vMix studio → no recording.
-		const atem = makeTakeContext(hybridCasparConfig, false)
-		await baseManifest.onTake?.(atem.context, makePersistentState())
-		expect(atem.inserted.filter((p) => p.name === 'vMix recording')).toHaveLength(0)
 	})
 
 	it('onSetAsNext arms nexted parts with the recording piece once the show is on air', async () => {
@@ -365,11 +384,6 @@ describe('vMix recording', () => {
 		const rehearsalPart = makeContext(vmixStudioConfig, [], true)
 		await baseManifest.onSetAsNext?.(rehearsalPart.context, makePersistentState({ vmixRecordingStarted: true }))
 		expect(rehearsalPart.inserted).toHaveLength(0)
-
-		// Non-vMix studio → no recording.
-		const atem = makeContext(hybridCasparConfig)
-		await baseManifest.onSetAsNext?.(atem.context, makePersistentState({ vmixRecordingStarted: true }))
-		expect(atem.inserted).toHaveLength(0)
 	})
 
 	it('caps the outro recording copy at the timed part duration', async () => {
@@ -500,8 +514,8 @@ describe('countup show clock', () => {
 	}
 
 	const makeRevealInstance = () => {
-		const piece = createCountupRevealPiece(mockSegmentContext(), hybridCasparConfig, 'part-db-1')
-		delayCountupRevealToWipeEnd([piece], 2500, hybridCasparConfig)
+		const piece = createCountupRevealPiece(mockSegmentContext(), baseStudioConfig, 'part-db-1')
+		delayCountupRevealToWipeEnd([piece], 2500, baseStudioConfig)
 		return {
 			_id: 'countup-piece-instance',
 			partInstanceId: 'part-instance',
@@ -531,7 +545,7 @@ describe('countup show clock', () => {
 			}
 			const updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }> = []
 			const context = {
-				getStudioConfig: () => ({ studio: hybridCasparConfig }),
+				getStudioConfig: () => ({ studio: baseStudioConfig }),
 				getShowStyleConfig: () => ({ dvePresets: {} }),
 				getHashId: (origin: string) => `hash_${origin}`,
 				getCurrentTime: () => Date.now(),
@@ -556,8 +570,8 @@ describe('countup show clock', () => {
 	})
 
 	it('onSetAsNext pre-retimes an auto-nexted reveal before Core writes the first part start time', async () => {
-		const { hypercomposed: _hypercomposed, ...casparcgWithoutHypercomposed } = hybridCasparConfig.casparcg
-		const config: StudioConfig = { ...hybridCasparConfig, casparcg: casparcgWithoutHypercomposed }
+		const { hypercomposed: _hypercomposed, ...casparcgWithoutHypercomposed } = baseStudioConfig.casparcg
+		const config: StudioConfig = { ...baseStudioConfig, casparcg: casparcgWithoutHypercomposed }
 		const firstTakeAt = 1_700_000_000_000
 		const { state } = makePersistentState({
 			countupStartedAt: firstTakeAt,
@@ -625,8 +639,8 @@ describe('countup show clock', () => {
 	})
 
 	it('exactly corrects the auto-nexted reveal from the reported part start, preserving fired milestones', async () => {
-		const { hypercomposed: _hypercomposed, ...casparcgWithoutHypercomposed } = hybridCasparConfig.casparcg
-		const config: StudioConfig = { ...hybridCasparConfig, casparcg: casparcgWithoutHypercomposed }
+		const { hypercomposed: _hypercomposed, ...casparcgWithoutHypercomposed } = baseStudioConfig.casparcg
+		const config: StudioConfig = { ...baseStudioConfig, casparcg: casparcgWithoutHypercomposed }
 		const firstTakeReportedAt = 1_700_000_000_000
 		const reportedCurrentStart = firstTakeReportedAt + 99700
 		const plannedCurrentStart = reportedCurrentStart - 100
@@ -689,8 +703,8 @@ describe('countup show clock', () => {
 	})
 
 	it('skips the on-air piece rewrite when the exact correction is within one frame', async () => {
-		const { hypercomposed: _hypercomposed, ...casparcgWithoutHypercomposed } = hybridCasparConfig.casparcg
-		const config: StudioConfig = { ...hybridCasparConfig, casparcg: casparcgWithoutHypercomposed }
+		const { hypercomposed: _hypercomposed, ...casparcgWithoutHypercomposed } = baseStudioConfig.casparcg
+		const config: StudioConfig = { ...baseStudioConfig, casparcg: casparcgWithoutHypercomposed }
 		const firstTakeReportedAt = 1_700_000_000_000
 		const reportedCurrentStart = firstTakeReportedAt + 38750
 		const { state } = makePersistentState({ countupStartedAt: firstTakeReportedAt })
@@ -778,7 +792,7 @@ describe('countup hold on out-of-order navigation', () => {
 
 	it('auto-next records the natural next; a manual re-pick of the same Part does not pause', async () => {
 		// Auto selection (auto-next after a Take) records the natural next Part id.
-		const auto = makeContext(hybridCasparConfig, false, 'cur', 'n1')
+		const auto = makeContext(baseStudioConfig, false, 'cur', 'n1')
 		const state = makePersistentState()
 		await baseManifest.onSetAsNext?.(auto.context, state)
 		expect(state.getKey('expectedNextPartId')).toBe('n1')
@@ -787,7 +801,7 @@ describe('countup hold on out-of-order navigation', () => {
 
 		// Re-affirming that same next part by hand (new PartInstance, same Part)
 		// does not break story order → no pause, no hold piece.
-		const reaffirm = makeContext(hybridCasparConfig, true, 'cur', 'n1')
+		const reaffirm = makeContext(baseStudioConfig, true, 'cur', 'n1')
 		await baseManifest.onSetAsNext?.(reaffirm.context, state)
 		expect(state.getKey('countupPaused')).toBeUndefined()
 		expect(reaffirm.inserted).toHaveLength(0)
@@ -795,7 +809,8 @@ describe('countup hold on out-of-order navigation', () => {
 
 	it('a manual jump to a different Part while on air latches and arms the hold piece', async () => {
 		const state = makePersistentState({ expectedNextPartId: 'n1' })
-		const jump = makeContext(hybridCasparConfig, true, 'cur', 'n5')
+		// The editorial reveal piece rides along as a continued infinite — the hold pauses it.
+		const jump = makeContext(baseStudioConfig, true, 'cur', 'n5', ['part-db-1_countup_reveal'])
 		await baseManifest.onSetAsNext?.(jump.context, state)
 		expect(state.getKey('countupPaused')).toBe(true)
 		expect(jump.inserted).toHaveLength(1)
@@ -812,14 +827,21 @@ describe('countup hold on out-of-order navigation', () => {
 
 		// Later nexts keep the hold armed (pause persists across the rundown),
 		// and a part already carrying a hold copy is not armed twice.
-		const armedAgain = makeContext(hybridCasparConfig, false, 'n5', 'n6', ['n6_countuphold'])
+		const armedAgain = makeContext(baseStudioConfig, false, 'n5', 'n6', ['n6_countuphold'])
 		await baseManifest.onSetAsNext?.(armedAgain.context, state)
 		expect(armedAgain.inserted).toHaveLength(0)
 	})
 
+	it('arms no hold piece when the editorial countup is not in the rundown', async () => {
+		const state = makePersistentState({ expectedNextPartId: 'n1' })
+		const jump = makeContext(baseStudioConfig, true, 'cur', 'n5')
+		await baseManifest.onSetAsNext?.(jump.context, state)
+		expect(jump.inserted).toHaveLength(0)
+	})
+
 	it('manual selection before the first Take never latches (no current part)', async () => {
 		const state = makePersistentState()
-		const preshow = makeContext(hybridCasparConfig, true, undefined, 'n1')
+		const preshow = makeContext(baseStudioConfig, true, undefined, 'n1')
 		await baseManifest.onSetAsNext?.(preshow.context, state)
 		expect(state.getKey('countupPaused')).toBeUndefined()
 		expect(preshow.inserted).toHaveLength(0)

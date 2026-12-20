@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { IBlueprintPieceType, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
@@ -9,18 +9,23 @@ import {
 	setVmixActiveBedForGeneration,
 } from '../base/showstyle/helpers/backgroundMusic.js'
 import { normalizeLayeredVideoFileName, resolveWipeAirCutMs } from '../base/showstyle/helpers/clips.js'
-import { LOOK_B_LAYERS, LOOK_HARD_CUT_OVERLAP_MS } from '../base/showstyle/helpers/pgmLook.js'
+import {
+	LOOK_B_LAYERS,
+	LOOK_HARD_CUT_KEEPALIVE_MS,
+	LOOK_HARD_CUT_OVERLAP_MS,
+} from '../base/showstyle/helpers/pgmLook.js'
+import { VMIX_STINGER_PREVIEW_LEAD_MS, vmixOutgoingOffAirMs } from '../base/showstyle/helpers/visionMixer.js'
+import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { generateLayeredVideoPart } from '../base/showstyle/part-adapters/layeredVideo.js'
 import { generateVOPart } from '../base/showstyle/part-adapters/vo.js'
 import { generateVTPart } from '../base/showstyle/part-adapters/vt.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { AudioSourceType } from '../base/studio/helpers/config.js'
-import { CasparCGLayers, SisyfosLayers } from '../base/studio/layers.js'
+import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType } from '../common/definitions/objects.js'
-import { findLivePgmRouteObj, routeSwitchStartMs } from './helpers/pgmRouteTestUtils.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -69,14 +74,14 @@ function withWipeOnSyn(exportData: ReturnType<typeof loadSmokeRundownExport>, sy
 	return { ingest, synExternalId: syn.externalId }
 }
 
-describe('wipe piece type → PGM route / overlay', () => {
+describe('wipe piece type → vMix stinger', () => {
 	const exportData = loadSmokeRundownExport()
 
 	beforeEach(() => {
 		resetVmixBedGenerationForTests()
 	})
 
-	it('Full SYN wipe plays on PGM EffectsPlayer; route://4 hard-cuts at wipe cut point', () => {
+	it('Full SYN wipe fires the vMix stinger onto the incoming look input', () => {
 		const { ingest, synExternalId } = withWipeOnSyn(exportData)
 		const segment = convertIngestData(mockIngestContext, ingest)
 		const synPart = segment.parts.find((part) => part.payload.externalId === synExternalId)
@@ -99,54 +104,21 @@ describe('wipe piece type → PGM route / overlay', () => {
 		expect(wipePiece?.lifespan).toBe(PieceLifespan.WithinPart)
 		expect(wipePiece?.sourceLayerId).toBe(SourceLayer.PgmWipe)
 		expect(wipePiece?.outputLayerId).toBe('gfx')
-		const overlay = wipePiece?.content.timelineObjects?.find(
-			(obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer
-		)
-		expect(overlay?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'wipes/wipe',
-			seek: 0,
-			playing: false,
-			videoFilter: 'premultiply=inplace=1',
-			mixer: {
-				keyer: false,
-				blend: TSR.BlendMode.NORMAL,
-				opacity: 0,
-				fill: { x: 0, y: 0, xScale: 1, yScale: 1 },
-				volume: 0,
-			},
+		// vMix owns the stinger: no Caspar wipe overlay, no route://, no EffectsPlayer.
+		const wipeObjs = wipePiece?.content.timelineObjects ?? []
+		expect(wipeObjs.every((obj) => obj.content.deviceType === TSR.DeviceType.VMIX)).toBe(true)
+		const stinger = wipeObjs.find((obj) => obj.layer === VMixLayers.VMixMeProgram)
+		expect(stinger?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			input: baseStudioConfig.vmixProgram.lookBInput,
+			transition: { effect: TSR.VMixTransitionType.Stinger1, duration: 2500 },
 		})
-		expect((overlay?.content as TSR.TimelineContentCCGMedia).mixer?.chroma).toBeUndefined()
-		expect((overlay?.content as TSR.TimelineContentCCGMedia).mixer?.straightAlpha).toBeUndefined()
-		expect((overlay?.content as TSR.TimelineContentCCGMedia).mixer?.keyer).toBe(false)
-		expect(overlay?.enable).toEqual({ start: 0, duration: 2500 })
-		// Sofie PRELOAD strips this keyframe → paused LOADBG; Take hot-PLAYs + reveals.
-		const hotPlayKf = (overlay?.keyframes ?? []).find(
-			(kf) =>
-				!Array.isArray(kf.enable) &&
-				kf.enable?.start === 0 &&
-				(kf.content as { playing?: boolean } | undefined)?.playing === true
-		)
-		expect(hotPlayKf).toBeDefined()
-		expect((hotPlayKf?.content as { file?: string } | undefined)?.file).toBeUndefined()
-		expect((hotPlayKf?.content as { videoFilter?: string } | undefined)?.videoFilter).toBeUndefined()
-		expect((hotPlayKf?.content as { mixer?: { opacity?: number; volume?: number } } | undefined)?.mixer).toEqual({
-			opacity: 1,
-			volume: 1,
-		})
-		const routeObj = findLivePgmRouteObj(result.pieces)
-		expect(routeObj).toBeDefined()
-		expect(routeSwitchStartMs(routeObj ?? {})).toBe(WIPE_AIR_CUT_MS)
-		expect(routeObj?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://4',
-		})
-		expect((routeObj?.content as TSR.TimelineContentCCGMedia).transitions?.inTransition).toBeUndefined()
+		// Lead PREVIEW selects the incoming input first, then the stinger fires.
+		expect(stinger?.enable).toEqual({ start: VMIX_STINGER_PREVIEW_LEAD_MS })
+		expect(
+			wipeObjs.find((obj) => obj.layer === VMixLayers.VMixMePreview && !Array.isArray(obj.enable))?.enable
+		).toMatchObject({ start: 0 })
 		expect(wipePiece?.content.ignoreMediaObjectStatus).toBe(true)
-		// Preroll so Caspar LOADBGs the alpha wipe before Take (~3s cue otherwise).
-		expect(wipePiece?.prerollDuration).toBeGreaterThanOrEqual(3000)
 		// InTransition: Sofie must not fold wipe preroll into toPartDelay (look MEDIA late).
 		expect(wipePiece?.pieceType).toBe(IBlueprintPieceType.InTransition)
 		// Main VO clip must stay the story video, not the wipe.
@@ -154,7 +126,73 @@ describe('wipe piece type → PGM route / overlay', () => {
 		expect(result.pieces[0]?.name).not.toContain('wipe')
 	})
 
-	it('honours editorial wipe cutPoint from RE payload for route + keepalive', () => {
+	it('warns on an unknown wipe file and keeps a finite authored seek on the idle-look hot cue', () => {
+		const { ingest, synExternalId } = withWipeOnSyn(exportData)
+		const syn = ingest.parts.find((part) => part.externalId === synExternalId)
+		const payload = syn?.payload as { pieces: Array<{ objectType: string; attributes: Record<string, unknown> }> }
+		const wipeIngest = payload.pieces.find((p) => p.objectType.toLowerCase() === 'wipe')
+		if (!wipeIngest) throw new Error('missing wipe')
+		wipeIngest.attributes.fileName = 'wipes/wipe_typo'
+		const video = payload.pieces.find((p) => /^(video|vo)$/i.test(p.objectType))
+		if (video) video.attributes.trimIn = 12
+		const segment = convertIngestData(mockIngestContext, ingest)
+		const synPart = segment.parts.find((part) => part.payload.externalId === synExternalId)
+		if (!synPart) throw new Error('missing syn part')
+		const warn = vi.fn()
+		const segmentContext = { ...mockSegmentContext(), notifyUserWarning: warn } as unknown as ReturnType<
+			typeof mockSegmentContext
+		>
+		const result = generateVOPart(
+			new PartContext(segmentContext, synPart.payload.externalId),
+			synPart as PartProps<VOProps>,
+			'B',
+			'A'
+		)
+		expect(warn.mock.calls[0][0]).toContain('wipes/wipe_typo')
+		const seeks = result.pieces
+			.flatMap((piece) => piece.content.timelineObjects ?? [])
+			.filter((obj) => (obj.keyframes ?? []).length > 0)
+			.map((obj) => (obj.content as TSR.TimelineContentCCGMedia).seek)
+		expect(seeks).toContain(12000)
+	})
+
+	it('warns when a wipe starts after the Take or a part has a second wipe', () => {
+		const run = (mutate: (pieces: Array<Record<string, unknown>>) => void) => {
+			const { ingest, synExternalId } = withWipeOnSyn(exportData)
+			const syn = ingest.parts.find((part) => part.externalId === synExternalId)
+			const payload = syn?.payload as { pieces: Array<Record<string, unknown>> }
+			mutate(payload.pieces)
+			const segment = convertIngestData(mockIngestContext, ingest)
+			const synPart = segment.parts.find((part) => part.payload.externalId === synExternalId)
+			if (!synPart) throw new Error('missing syn part')
+			const warn = vi.fn()
+			const segmentContext = { ...mockSegmentContext(), notifyUserWarning: warn } as unknown as ReturnType<
+				typeof mockSegmentContext
+			>
+			generateVOPart(
+				new PartContext(segmentContext, synPart.payload.externalId),
+				synPart as PartProps<VOProps>,
+				'B',
+				'A'
+			)
+			return warn.mock.calls.map((call) => String(call[0])).filter((m) => m.includes('separate Take'))
+		}
+		expect(run(() => {})).toHaveLength(0)
+		expect(
+			run((pieces) => {
+				const wipe = pieces.find((p) => String(p.objectType).toLowerCase() === 'wipe')
+				if (wipe) wipe.objectTime = 2000
+			})
+		).toHaveLength(1)
+		expect(
+			run((pieces) => {
+				const wipe = pieces.find((p) => String(p.objectType).toLowerCase() === 'wipe')
+				if (wipe) pieces.push({ ...wipe, id: 'second-wipe' })
+			})
+		).toHaveLength(1)
+	})
+
+	it('honours editorial wipe cutPoint from RE payload for the outgoing keepalive', () => {
 		const { ingest, synExternalId } = withWipeOnSyn(exportData)
 		const syn = ingest.parts.find((part) => part.externalId === synExternalId)
 		expect(syn).toBeDefined()
@@ -183,7 +221,7 @@ describe('wipe piece type → PGM route / overlay', () => {
 		const partContext = new PartContext(
 			{
 				...mockSegmentContext(),
-				getStudioConfig: () => ({ studio: { ...hybridCasparConfig, wipePlayoutLatencyMs } }),
+				getStudioConfig: () => ({ studio: { ...baseStudioConfig, wipePlayoutLatencyMs } }),
 			},
 			synPart.payload.externalId
 		)
@@ -192,8 +230,11 @@ describe('wipe piece type → PGM route / overlay', () => {
 		expect(editorialAirCut).toBe(1120)
 		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(editorialAirCut)
 
-		const routeObj = findLivePgmRouteObj(result.pieces)
-		expect(routeSwitchStartMs(routeObj ?? {})).toBe(editorialAirCut)
+		// vMix fires the stinger at a fixed lead; the cut lands inside the stinger itself.
+		const stinger = result.pieces
+			.flatMap((piece) => piece.content.timelineObjects ?? [])
+			.find((obj) => obj.layer === VMixLayers.VMixMeProgram)
+		expect(stinger?.enable).toEqual({ start: VMIX_STINGER_PREVIEW_LEAD_MS })
 
 		const lookClip = result.pieces
 			.flatMap((piece) => piece.content.timelineObjects ?? [])
@@ -205,14 +246,15 @@ describe('wipe piece type → PGM route / overlay', () => {
 					!(obj.content as { file?: string }).file?.startsWith('route://')
 			)
 		expect(lookClip).toBeDefined()
-		// Idle Full channel (no previousLookSlot): LOAD from Take, hot PLAY at air cut.
+		// Idle Full channel (no previousLookSlot): LOAD from Take; vMix keeps the channel off air
+		// until the stinger cut, so the clip RESUMEs at Take and is already running at the cut.
 		expect(!Array.isArray(lookClip?.enable) && lookClip?.enable.start).toBe(0)
 		expect((lookClip?.content as TSR.TimelineContentCCGMedia).playing).toBe(false)
 		expect(
 			(lookClip?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === editorialAirCut &&
+					kf.enable?.start === 0 &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
@@ -259,12 +301,14 @@ describe('wipe piece type → PGM route / overlay', () => {
 
 		const partContext = new PartContext(mockSegmentContext(), synPart.payload.externalId)
 		const result = generateVOPart(partContext, synPart as PartProps<VOProps>, 'B')
-		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(WIPE_AIR_CUT_MS)
-		expect(result.part.inTransition?.blockTakeDuration).toBe(2500)
-		const overlay = result.pieces
+		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(
+			vmixOutgoingOffAirMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+		)
+		expect(result.part.inTransition?.blockTakeDuration).toBe(2500 + VMIX_STINGER_PREVIEW_LEAD_MS)
+		const stinger = result.pieces
 			.flatMap((piece) => piece.content.timelineObjects ?? [])
-			.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
-		expect(overlay?.enable).toEqual({ start: 0, duration: 2500 })
+			.find((obj) => obj.layer === VMixLayers.VMixMeProgram)
+		expect(stinger?.enable).toEqual({ start: VMIX_STINGER_PREVIEW_LEAD_MS })
 	})
 
 	it('Full wiped story Takes LOADBG clip (no EMPTY) so baseline bg_loop cannot flash at air cut', () => {
@@ -297,7 +341,7 @@ describe('wipe piece type → PGM route / overlay', () => {
 			(lookClip?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === WIPE_AIR_CUT_MS &&
+					kf.enable?.start === 0 &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
@@ -324,10 +368,10 @@ describe('wipe piece type → PGM route / overlay', () => {
 		const partContext = new PartContext(mockSegmentContext(), synPart.payload.externalId)
 		const result = generateVOPart(partContext, synPart as PartProps<VOProps>, 'B')
 		const generated = result.pieces.find((piece) => piece.name.startsWith('Wipe'))
-		const overlay = generated?.content.timelineObjects?.find(
-			(obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer
-		)
-		expect((overlay?.content as TSR.TimelineContentCCGMedia).file).toBe('wipes/wipe')
+		expect((generated?.content as { fileName?: string } | undefined)?.fileName).toBe('wipes/wipe')
+		expect(
+			generated?.content.timelineObjects?.find((obj) => obj.layer === VMixLayers.VMixMeProgram)?.content
+		).toMatchObject({ transition: { effect: TSR.VMixTransitionType.Stinger1 } })
 	})
 
 	it('accepts uppercase WIPE piece type ids from ingest', () => {
@@ -380,13 +424,13 @@ describe('wipe piece type → PGM route / overlay', () => {
 		expect(
 			result.pieces[0]?.content.timelineObjects?.some((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer2B)
 		).toBe(true)
-		// SourceLayer.VT → clear Full-look CAM so clip on 4-110 is not covered by baseline route://5
+		// SourceLayer.VT → clear the look-B camera so the clip is not covered by the live feed.
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 		expect(
 			timeline.some(
 				(obj) =>
-					obj.layer === CasparCGLayers.CasparCGPgmCameraB &&
-					(obj.content as { file?: string }).file === 'EMPTY'
+					obj.layer === VMixLayers.VMixLookInputB &&
+					Object.keys((obj.content as TSR.TimelineContentVMixInput).layers ?? {}).length === 0
 			)
 		).toBe(true)
 	})
@@ -437,23 +481,17 @@ describe('wipe piece type → PGM route / overlay', () => {
 		// finite so an ad-lib L3D later in the part can still play.
 		expect(l3dEmpty?.enable).toEqual({ start: 0, duration: WIPE_AIR_CUT_MS + LOOK_HARD_CUT_OVERLAP_MS })
 		const timeline = wipePiece?.content.timelineObjects ?? []
-		expect(timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'wipes/360_wipe',
+		// vMix stinger, no Caspar overlay.
+		expect(timeline.every((obj) => obj.content.deviceType === TSR.DeviceType.VMIX)).toBe(true)
+		expect(timeline.find((obj) => obj.layer === VMixLayers.VMixMeProgram)?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			transition: { effect: TSR.VMixTransitionType.Stinger1 },
 		})
-		const route = findLivePgmRouteObj([{ content: { timelineObjects: timeline } }])
-		// Non-classical wipe file (360_wipe) — no half-frame cover bias.
-		expect(routeSwitchStartMs(route ?? {})).toBe(resolveWipeAirCutMs(undefined, 2500, 'wipes/360_wipe'))
-		expect(route?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://4',
-		})
-		expect((route?.content as TSR.TimelineContentCCGMedia).transitions?.inTransition).toBeUndefined()
 	})
 
 	it('generates ForceMute timeline for playback + host channels during wipe', () => {
 		const configWithPlayback = {
-			...hybridCasparConfig,
+			...baseStudioConfig,
 			sisyfosSources: {
 				playback0: { source: 10, type: AudioSourceType.Playback },
 				playback1: { source: 11, type: AudioSourceType.Playback },
@@ -481,7 +519,8 @@ describe('wipe piece type → PGM route / overlay', () => {
 
 		const muteObj = wipePiece?.content.timelineObjects?.find((obj) => obj.layer === SisyfosLayers.ForceMute)
 		expect(muteObj).toBeDefined()
-		expect(muteObj?.enable).toEqual({ start: 0, duration: 2500 })
+		// Mute holds through the stinger tail (fires VMIX_STINGER_PREVIEW_LEAD_MS after Take).
+		expect(muteObj?.enable).toEqual({ start: 0, duration: 2500 + VMIX_STINGER_PREVIEW_LEAD_MS })
 		const muteContent = muteObj?.content as TSR.TimelineContentSisyfosChannels
 		expect(muteContent.type).toBe(TSR.TimelineContentTypeSisyfos.CHANNELS)
 		expect(muteContent.channels).toEqual([
@@ -490,15 +529,6 @@ describe('wipe piece type → PGM route / overlay', () => {
 			{ mappedLayer: 'sisyfos_source_host0', isPgm: 0 },
 		])
 		expect(muteContent.channels.some((ch) => ch.mappedLayer.includes('guest'))).toBe(false)
-
-		// SYN/ILU Caspar mixer volume ducks for the wipe window (route:// audio).
-		const synClip = result.pieces.find((piece) => piece.sourceLayerId === (SourceLayer.VO as string))
-		const mediaObj = synClip?.content.timelineObjects?.find(
-			(obj) => (obj.content as TSR.TimelineContentCCGMedia)?.type === TSR.TimelineContentTypeCasparCg.MEDIA
-		)
-		expect(
-			mediaObj?.keyframes?.some((kf) => (kf.content as { mixer?: { volume?: number } })?.mixer?.volume === 0)
-		).toBe(true)
 	})
 
 	it('hard-cut PGM route pieces use only casparcgLatency (no look/wipe preroll)', () => {
@@ -523,7 +553,7 @@ describe('wipe piece type → PGM route / overlay', () => {
 		const routePiece = result.pieces.find((piece) => piece.sourceLayerId === (SourceLayer.PgmRoute as string))
 		expect(routePiece).toBeDefined()
 		// Sofie holds Take by max piece preroll — look/wipe ms here made every hard cut lag ~1.5–3s.
-		expect(routePiece?.prerollDuration).toBe(hybridCasparConfig.casparcgLatency)
+		expect(routePiece?.prerollDuration).toBe(baseStudioConfig.casparcgLatency)
 	})
 })
 
@@ -553,5 +583,100 @@ describe('normalizeLayeredVideoFileName', () => {
 	it('does not treat inherited object keys as wipe aliases', () => {
 		expect(normalizeLayeredVideoFileName('wipe', 'toString')).toBe('wipes/toString')
 		expect(normalizeLayeredVideoFileName('wipe', 'constructor')).toBe('wipes/constructor')
+	})
+})
+
+describe('wiped Take with unchanged vMix program input', () => {
+	const exportData = loadSmokeRundownExport()
+	const wipePiece = (id: string) => ({
+		id: `${id}-wipe`,
+		objectType: 'wipe',
+		objectTime: 0,
+		duration: 0,
+		clipName: '',
+		attributes: { fileName: 'wipes/wipe' },
+	})
+	const gfxPart = (id: string) => ({
+		externalId: id,
+		name: id,
+		payload: {
+			externalId: id,
+			name: id,
+			type: 'GFX',
+			rank: 0,
+			pieces: [
+				wipePiece(id),
+				{
+					id: `${id}-l3d`,
+					objectType: 'l3d-mod',
+					objectTime: 0,
+					duration: 0,
+					clipName: '',
+					attributes: { name: 'Meno', title: 'titulok' },
+				},
+			],
+		},
+	})
+	const camPart = (id: string) => ({
+		externalId: id,
+		name: id,
+		payload: {
+			externalId: id,
+			name: id,
+			type: 'Cam',
+			rank: 0,
+			pieces: [
+				wipePiece(id),
+				{
+					id: `${id}-cam`,
+					objectType: 'camera',
+					objectTime: 0,
+					duration: 0,
+					clipName: '',
+					attributes: { camNo: 1 },
+				},
+			],
+		},
+	})
+	const generate = (parts: Array<ReturnType<typeof gfxPart> | ReturnType<typeof camPart>>) => {
+		resetVmixBedGenerationForTests()
+		const ingest = { ...smokeExportToIngestSegment(exportData, 'seg-tema-1'), parts }
+		const warn = vi.fn()
+		const config = {
+			...baseStudioConfig,
+			sisyfosSources: {
+				playback0: { source: 10, type: AudioSourceType.Playback },
+				host0: { source: 1, type: AudioSourceType.Host },
+			},
+		}
+		const ctx = {
+			...mockSegmentContext(),
+			getStudioConfig: () => ({ studio: config }),
+			notifyUserWarning: warn,
+		} as unknown as ReturnType<typeof mockSegmentContext>
+		const result = generateParts(ctx, convertIngestData(mockIngestContext, ingest as never))
+		const wipeMutes = (index: number) =>
+			result.parts[index].pieces
+				.filter((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))
+				.flatMap((piece) => piece.content.timelineObjects ?? [])
+				.filter((obj) => String(obj.layer) === (SisyfosLayers.ForceMute as string))
+		const wipeWarnings = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('will not fire'))
+		return { result, wipeMutes, wipeWarnings }
+	}
+
+	it('warns but keeps the canonical wipe mutes when two consecutive Takes program the same raw input', () => {
+		const { wipeMutes, wipeWarnings } = generate([gfxPart('a'), gfxPart('b')])
+		// Mutes stay in the generated part — onSetAsNext decides from the real transition.
+		expect(wipeMutes(0).length).toBeGreaterThan(0)
+		expect(wipeMutes(1).length).toBeGreaterThan(0)
+		expect(wipeWarnings).toHaveLength(1)
+		expect(wipeWarnings[0]).toContain('"b"')
+		expect(wipeWarnings[0]).toContain('taken from "a"')
+	})
+
+	it('leaves a look to camera wiped Take untouched', () => {
+		const { wipeMutes, wipeWarnings } = generate([camPart('a'), gfxPart('b')])
+		expect(wipeWarnings).toHaveLength(0)
+		expect(wipeMutes(1).length).toBeGreaterThan(0)
 	})
 })

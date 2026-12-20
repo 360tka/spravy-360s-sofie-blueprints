@@ -3,10 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { IBlueprintPieceType, ICommonContext, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { CameraProps, PartProps, PartType } from '../base/showstyle/definitions/index.js'
-import { resolveWipeAirCutMs, WIPE_CUT_POINT_MS } from '../base/showstyle/helpers/clips.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
+import { WIPE_CUT_POINT_MS } from '../base/showstyle/helpers/clips.js'
 import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
-import { createLookSlotSequence, isDoubleBoxLook } from '../base/showstyle/helpers/pgmLook.js'
+import { vmixLayerTransformFromFill } from '../base/showstyle/helpers/pgmCamera.js'
+import {
+	createLookSlotSequence,
+	isDoubleBoxLook,
+	LOOK_HARD_CUT_KEEPALIVE_MS,
+} from '../base/showstyle/helpers/pgmLook.js'
+import { VMIX_STINGER_PREVIEW_LEAD_MS, vmixOutgoingOffAirMs } from '../base/showstyle/helpers/visionMixer.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
@@ -19,19 +24,26 @@ import {
 	PGM_FULLSCREEN_CAMERA_FILL,
 	PgmChannelLayers,
 } from '../base/studio/applyConfig/mappings/casparcgLayers.js'
-import { CasparCGLayers } from '../base/studio/layers.js'
+import { CasparCGLayers, VMixLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType } from '../common/definitions/objects.js'
-import { findLivePgmRouteObj, routeSwitchStartMs } from './helpers/pgmRouteTestUtils.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
 	smokeExportToIngestSegment,
 } from './helpers/smokeRundownIngest.js'
 
-const WIPE_AIR_CUT_MS = resolveWipeAirCutMs()
+/** The look-input INPUT object carrying the live camera on layer 1 (vMix look A or B). */
+function vmixLookCamera<T extends { layer: unknown; content: unknown }>(timeline: ReadonlyArray<T>): T | undefined {
+	return timeline.find(
+		(obj) =>
+			(obj.layer === VMixLayers.VMixLookInputA || obj.layer === VMixLayers.VMixLookInputB) &&
+			(obj.content as TSR.TimelineContentVMixInput).layers?.[1]?.input ===
+				baseStudioConfig.vmixProgram.cameraInput
+	)
+}
 
 describe('DoubleBox PGM ILU above CAM', () => {
 	const exportData = loadSmokeRundownExport()
@@ -61,7 +73,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 
 	it('plays mixed-case gfx/doublebox-ilu on PGM ILU (not HTML headline)', () => {
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'db-mixed',
@@ -100,7 +112,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 
 	it('plays doublebox-ilu on PGM ILU layer with FILL+CROP and no headline chrome', () => {
 		const result = parseGraphicsFromObjects(
-			hybridCasparConfig,
+			baseStudioConfig,
 			[
 				{
 					id: 'db1',
@@ -189,6 +201,14 @@ describe('DoubleBox PGM ILU above CAM', () => {
 				clipName: '',
 				attributes: { fileName: 'wipes/wipe', transition: 'Double Box' },
 			},
+			{
+				id: 'piece-part-tema-1-1-ilu-fico-tarabu-logo',
+				objectType: 'logo-bug',
+				objectTime: 0,
+				duration: 0,
+				clipName: '',
+				attributes: {},
+			},
 		]
 
 		const segment = convertIngestData(mockIngestContext, ingest)
@@ -210,21 +230,22 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		if (!dbPart) return
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>)
 
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 
-		const pgmCam = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCamera)
+		// vMix composes the camera on layer 1 of the look input — no crop, DoubleBox FILL transform.
+		const pgmCam = vmixLookCamera(timeline)
 		expect(pgmCam?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
-			noStarttime: true,
-			mixer: {
-				fill: { ...PGM_DOUBLEBOX_CAMERA_FILL },
+			deviceType: TSR.DeviceType.VMIX,
+			type: TSR.TimelineContentTypeVMix.INPUT,
+			layers: {
+				1: {
+					input: baseStudioConfig.vmixProgram.cameraInput,
+					...vmixLayerTransformFromFill(PGM_DOUBLEBOX_CAMERA_FILL),
+				},
 			},
 		})
-		expect((pgmCam?.content as TSR.TimelineContentCCGMedia).mixer?.crop).toBeUndefined()
 
 		const pgmIlu = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmIluPlayer)
 		expect(pgmIlu?.content).toMatchObject({
@@ -233,8 +254,8 @@ describe('DoubleBox PGM ILU above CAM', () => {
 				fill: { ...PGM_DOUBLEBOX_ILU_FILL },
 			},
 		})
-		// Full→DB (ch3 idle): LOAD/PAUSE ILU from Take, PLAY at air cut — first frame ready
-		// when route://3 flips (no pitch-black window). DB→DB must not do this.
+		// Full→DB (idle look channel): LOAD/PAUSE ILU from Take, RESUME at Take — the channel is
+		// off air until the vMix stinger cut, so the first frame is ready when it lands.
 		expect(pgmIlu?.enable).toEqual({ start: 0 })
 		expect((pgmIlu?.content as TSR.TimelineContentCCGMedia).playing).toBe(false)
 		expect((pgmIlu?.content as TSR.TimelineContentCCGMedia).seek).toBe(0)
@@ -242,7 +263,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 			(pgmIlu?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === WIPE_AIR_CUT_MS &&
+					kf.enable?.start === 0 &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
@@ -275,7 +296,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		expect(lookAClears).toHaveLength(0)
 
 		const countupReveal = result.pieces.find(
-			(piece) => piece.externalId === 'part-tema-1-1-ilu-fico-tarabu_countup_reveal'
+			(piece) => piece.externalId === 'piece-part-tema-1-1-ilu-fico-tarabu-logo_countup_reveal'
 		)
 		expect(countupReveal?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		// Wiped first DoubleBox: hidden CG ADD from Take, reveal UPDATE when the wipe ends.
@@ -287,48 +308,31 @@ describe('DoubleBox PGM ILU above CAM', () => {
 			name: 'gfx/logo-counter',
 			data: { hidden: true, showCounter: false },
 		})
-		expect(countupTl?.keyframes?.[0]?.enable).toEqual({ start: 2500 })
+		expect(countupTl?.keyframes?.[0]?.enable).toEqual({ start: 2540 })
 		expect(countupTl?.keyframes?.[0]?.content).toMatchObject({
 			data: { hidden: false, showCounter: false },
 		})
-		expect(countupTl?.keyframes?.[1]?.enable).toEqual({ start: 102500 })
+		expect(countupTl?.keyframes?.[1]?.enable).toEqual({ start: 102540 })
 		const countupTicks = (countupReveal?.content.timelineObjects ?? []).filter(
 			(obj) => (obj.content as TSR.TimelineContentCCGMedia).file === 'assets/countup_ticks'
 		)
 		expect(countupTicks.length).toBeGreaterThan(0)
-		expect(countupTicks[0]?.enable).toMatchObject({ start: 102500 })
+		expect(countupTicks[0]?.enable).toMatchObject({ start: 102540 })
 		expect(countupTl?.keyframes?.[1]?.content).toMatchObject({
 			data: { seconds: 100, showCounter: true },
 		})
-		expect(result.pieces.some((piece) => piece.externalId.endsWith('_led_pod_headline_clear'))).toBe(true)
+		// The pod is editorial now: it dies at the headlines-segment boundary, no clear pieces.
+		expect(result.pieces.some((piece) => piece.externalId.endsWith('_led_pod_headline_clear'))).toBe(false)
 
-		const wipe = findLivePgmRouteObj([{ content: { timelineObjects: timeline } }])
-		expect(wipe, 'wipe must hard-cut MEDIA route://3 under the PGM overlay').toBeDefined()
-		expect(routeSwitchStartMs(wipe ?? {})).toBe(WIPE_AIR_CUT_MS)
-		const wipeOverlay = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
-		expect(wipeOverlay?.enable).toEqual({ start: 0, duration: expect.any(Number) })
-		expect((wipeOverlay?.content as TSR.TimelineContentCCGMedia).playing).toBe(false)
-		expect((wipeOverlay?.content as TSR.TimelineContentCCGMedia).mixer).toMatchObject({
-			opacity: 0,
-			volume: 0,
+		// vMix stinger fires VMIX_STINGER_PREVIEW_LEAD_MS after Take; no Caspar overlay / route.
+		const stinger = timeline.find((obj) => obj.layer === VMixLayers.VMixMeProgram)
+		expect(stinger?.enable).toEqual({ start: VMIX_STINGER_PREVIEW_LEAD_MS })
+		expect(stinger?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			transition: { effect: TSR.VMixTransitionType.Stinger1 },
 		})
-		expect(
-			(wipeOverlay?.keyframes ?? []).some(
-				(kf) =>
-					!Array.isArray(kf.enable) &&
-					kf.enable?.start === 0 &&
-					(kf.content as { playing?: boolean } | undefined)?.playing === true &&
-					(kf.content as { mixer?: { opacity?: number } } | undefined)?.mixer?.opacity === 1
-			)
-		).toBe(true)
-		// Overlay from Take; countup reveal lands at the wipe end (2500), after the route cut.
-		expect(countupTl?.keyframes?.[0]?.enable).toEqual({ start: 2500 })
-		expect(wipe?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://3',
-		})
-		expect((wipe?.content as TSR.TimelineContentCCGMedia).transitions?.inTransition).toBeUndefined()
-		expect(timeline.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)).toBe(true)
+		// Countup reveal lands at the stinger end (2500 + preview lead), after the cut.
+		expect(countupTl?.keyframes?.[0]?.enable).toEqual({ start: 2540 })
 		expect(result.pieces.some((piece) => piece.name.startsWith('Wipe'))).toBe(true)
 
 		const headlineChrome = timeline.find(
@@ -404,7 +408,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		ingest.parts = [makeDb('part-db-a', 'clips/ILU outgoing.mp4'), makeDb('part-db-b', 'clips/ILU incoming.mp4')]
 
 		const segment = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), segment, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
 		const outgoing = generated.parts.find((part) => part.part.externalId === 'part-db-a')
 		const incoming = generated.parts.find((part) => part.part.externalId === 'part-db-b')
 		expect(outgoing).toBeDefined()
@@ -412,7 +416,6 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		if (!outgoing || !incoming) return
 
 		const iluLayers = new Set([CasparCGLayers.CasparCGPgmIluPlayer, CasparCGLayers.CasparCGPgmIluPlayerB])
-		const camLayers = new Set([CasparCGLayers.CasparCGPgmCamera, CasparCGLayers.CasparCGPgmCameraB])
 		const iluOf = (pieces: typeof outgoing.pieces, file: string) =>
 			pieces
 				.flatMap((piece) => piece.content.timelineObjects ?? [])
@@ -432,8 +435,10 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		)
 		expect(outgoingIluPiece?.postrollDuration ?? 0).toBeGreaterThanOrEqual(WIPE_CUT_POINT_MS)
 
-		// Second DB claims idle B — cross-slot LOAD/PAUSE from Take, hot PLAY at air cut.
-		expect(incoming.part.inTransition?.previousPartKeepaliveDuration).toBe(WIPE_AIR_CUT_MS)
+		// Second DB claims idle B — cross-slot LOAD/PAUSE from Take, RESUME at Take (off air until the stinger cut).
+		expect(incoming.part.inTransition?.previousPartKeepaliveDuration).toBe(
+			vmixOutgoingOffAirMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+		)
 		const incomingIlu = iluOf(incoming.pieces, 'clips/ILU incoming')
 		expect(incomingIlu?.enable).toEqual({ start: 0 })
 		const incomingContent = incomingIlu?.content as TSR.TimelineContentCCGMedia
@@ -443,31 +448,21 @@ describe('DoubleBox PGM ILU above CAM', () => {
 			(incomingIlu?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === WIPE_AIR_CUT_MS &&
+					kf.enable?.start === 0 &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
 
-		const incomingCam = incoming.pieces
-			.flatMap((piece) => piece.content.timelineObjects ?? [])
-			.find(
-				(obj) =>
-					camLayers.has(obj.layer as CasparCGLayers) &&
-					(obj.content as { file?: string }).file === 'route://5'
-			)
+		const incomingCam = vmixLookCamera(incoming.pieces.flatMap((piece) => piece.content.timelineObjects ?? []))
 		expect(incomingCam?.enable).toEqual({ start: 0 })
-		expect((incomingCam?.content as TSR.TimelineContentCCGMedia).playing).toBe(false)
 
-		const route = findLivePgmRouteObj(incoming.pieces)
-		expect(routeSwitchStartMs(route ?? {})).toBe(WIPE_AIR_CUT_MS)
-		expect(route?.content).toMatchObject({ file: 'route://4' })
+		const incomingObjs = incoming.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
+		const stinger = incomingObjs.find((obj) => obj.layer === VMixLayers.VMixMeProgram)
+		expect(stinger?.enable).toEqual({ start: VMIX_STINGER_PREVIEW_LEAD_MS })
+		expect(stinger?.content).toMatchObject({ type: TSR.TimelineContentTypeVMix.PROGRAM })
 
-		const wipeOverlay = incoming.pieces
-			.flatMap((piece) => piece.content.timelineObjects ?? [])
-			.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
-		expect(wipeOverlay?.enable).toMatchObject({ start: 0 })
 		const wipePiece = incoming.pieces.find((piece) =>
-			(piece.content.timelineObjects ?? []).some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
+			(piece.content.timelineObjects ?? []).some((obj) => obj.layer === VMixLayers.VMixMeProgram)
 		)
 		expect(wipePiece?.pieceType).toBe(IBlueprintPieceType.InTransition)
 
@@ -575,7 +570,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		const floatedIntermediate = segment.parts.find((part) => part.payload.externalId === 'part-floated-full')
 		expect(floatedIntermediate?.payload.float || floatedIntermediate?.payload.skip).toBeTruthy()
 
-		const generated = generateParts(mockSegmentContext(), segment, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
 		const floated = generated.parts.find((part) => part.part.externalId === 'part-floated-full')
 		const incoming = generated.parts.find((part) => part.part.externalId === 'part-db-b')
 		expect(floated?.part.floated).toBe(true)
@@ -600,7 +595,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 			(incomingIlu?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === WIPE_AIR_CUT_MS &&
+					kf.enable?.start === 0 &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
@@ -657,16 +652,13 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		iluObj.clipName = 'gfx/DoubleBox-ILU'
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>)
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 
-		const pgmCam = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCamera)
+		const pgmCam = vmixLookCamera(timeline)
 		expect(pgmCam?.content).toMatchObject({
-			mixer: {
-				fill: { ...PGM_DOUBLEBOX_CAMERA_FILL },
-			},
+			layers: { 1: { ...vmixLayerTransformFromFill(PGM_DOUBLEBOX_CAMERA_FILL) } },
 		})
-		expect((pgmCam?.content as TSR.TimelineContentCCGMedia).mixer?.crop).toBeUndefined()
 
 		const dbLoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmDoubleBoxLoop)
 		expect(dbLoop, 'mixed-case doublebox-ilu must still include db_loop').toBeDefined()
@@ -755,7 +747,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		expect(dbPart.objects.some((obj) => obj.clipName === 'gfx/doublebox-ilu')).toBe(true)
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, createCountupRevealClaim())
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>)
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 		const ilu = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmIluPlayer)
 		expect(ilu?.content).toMatchObject({
@@ -766,7 +758,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		})
 	})
 
-	it('ZAVER uses the Full look on look B: LED-only ilu-zaver windowed, fullscreen cam route://5, no db_loop frame; PGM route://4', () => {
+	it('ZAVER uses the Full look on look B: LED-only ilu-zaver windowed, fullscreen cam on look input B, no db_loop frame', () => {
 		const segment = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-outro'))
 		const zaver = segment.parts.find((p) => p.objects.some((obj) => obj.clipName === 'gfx/ilu-zaver'))
 		expect(zaver).toBeDefined()
@@ -775,7 +767,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 		expect(isDoubleBoxLook(zaver.rawType, zaver.objects)).toBe(false)
 
 		const partContext = new PartContext(mockSegmentContext(), zaver.payload.externalId)
-		const result = generateCameraPart(partContext, zaver as PartProps<CameraProps>, createCountupRevealClaim(), 'B')
+		const result = generateCameraPart(partContext, zaver as PartProps<CameraProps>, 'B')
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 
 		const ledIlu = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGIluPlayer)
@@ -809,22 +801,12 @@ describe('DoubleBox PGM ILU above CAM', () => {
 			)
 		expect(liveDbLoop(CasparCGLayers.CasparCGPgmDoubleBoxLoop)).toBe(false)
 		expect(liveDbLoop(CasparCGLayers.CasparCGPgmDoubleBoxLoopB)).toBe(false)
-		const cam = timeline.find(
-			(obj) =>
-				obj.layer === CasparCGLayers.CasparCGPgmCameraB && (obj.content as { file?: string }).file !== 'EMPTY'
-		)
+		const cam = vmixLookCamera(timeline)
+		expect(cam?.layer).toBe(VMixLayers.VMixLookInputB)
 		expect(cam?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
-			mixer: { fill: { ...PGM_FULLSCREEN_CAMERA_FILL } },
+			type: TSR.TimelineContentTypeVMix.INPUT,
+			layers: { 1: { ...vmixLayerTransformFromFill(PGM_FULLSCREEN_CAMERA_FILL) } },
 		})
-		expect(
-			timeline.some(
-				(obj) =>
-					obj.layer === CasparCGLayers.CasparCGPgmCameraB &&
-					(obj.content as { file?: string }).file === 'EMPTY'
-			)
-		).toBe(false)
 		expect(
 			timeline.some(
 				(obj) =>
@@ -832,8 +814,9 @@ describe('DoubleBox PGM ILU above CAM', () => {
 					(obj.content as TSR.TimelineContentCCGTemplate).name === 'gfx/l3d-odporucanie'
 			)
 		).toBe(true)
-		const route = findLivePgmRouteObj([{ content: { timelineObjects: timeline } }])
-		expect(route?.content).toMatchObject({ file: 'route://4' })
+		expect(timeline.find((obj) => obj.layer === VMixLayers.VMixMeProgram)?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+		})
 
 		// Other-slot ILU EMPTYs still fire under the sting so bg_pocasie cannot linger.
 		const clearPiece = result.pieces.find((piece) => piece.externalId?.endsWith('_l3d_clear'))

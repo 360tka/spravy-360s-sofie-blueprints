@@ -10,7 +10,6 @@ import { parseDVE } from './dve.js'
 import { parseGfx } from './gfx.js'
 import { createInvalidProps } from './invalid.js'
 import { parseRemote } from './remote.js'
-import { parseOpener } from './titles.js'
 import { parseVO } from './vo.js'
 import { parseVT } from './vt.js'
 
@@ -18,9 +17,16 @@ function hasCameraPiece(part: SpreadsheetIngestPart): boolean {
 	return part.pieces.some((piece) => (piece.objectType as ObjectType) === ObjectType.Camera)
 }
 
-function parseSpreadsheetPart(partPayload: SpreadsheetIngestPart): PartProps<AllProps> {
+export function parseSpreadsheetPart(partPayload: SpreadsheetIngestPart): PartProps<AllProps> {
 	const partType = partPayload.type ?? ''
 
+	if (/^titles?$/i.test(partType.trim())) {
+		// The Titles adapter (opener VT + audio bed) was removed with the Caspar-switched path.
+		return createInvalidProps(
+			t('Titles parts are no longer supported — use a VT part for the opener and a bed piece for the audio'),
+			partPayload
+		)
+	}
 	if (partType.match(/ilu/i)) {
 		return hasCameraPiece(partPayload) ? parseCamera(partPayload) : parseGfx(partPayload)
 	}
@@ -38,9 +44,6 @@ function parseSpreadsheetPart(partPayload: SpreadsheetIngestPart): PartProps<All
 	}
 	if (partType.match(/vo/i)) {
 		return parseVO(partPayload)
-	}
-	if (partType.match(/titles/i)) {
-		return parseOpener(partPayload)
 	}
 	if (partType.match(/dve/i)) {
 		return parseDVE(partPayload)

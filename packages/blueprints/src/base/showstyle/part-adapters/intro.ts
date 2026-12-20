@@ -21,7 +21,7 @@ import { createScriptPiece } from '../helpers/script.js'
 /**
  * Intro part: overlay video on PGM IntroOverlay (layer 210) — above wipe / compose.
  * Never on LED (LED = headlines + loop only). Optional `bg-loop` stays on ClipPlayer1 (110).
- * Hypercomposed studios also hold Full underlay (`route://4`) beneath the overlay.
+ * The vMix program holds the camera input beneath the clean-GFX znelka.
  * DoubleBox frame (`db_loop`) starts on the first DoubleBox camera part — not here —
  * so post-intro MOD can keep fullscreen OBS under L3D.
  */

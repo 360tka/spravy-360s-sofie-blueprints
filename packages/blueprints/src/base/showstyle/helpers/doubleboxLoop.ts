@@ -17,9 +17,13 @@ export const DOUBLEBOX_LOOP_FILE = 'loops/db_loop'
  * Create a piece that plays the DoubleBox compositing frame on BG A layer 118.
  * OutOnSegmentEnd keeps `loops/db_loop` up for DB→SYN→DB inside a tema, then drops it
  * when the segment ends — so SJV / ŠPORT / Počasie / ZAVER+AVIZO never keep a stray
- * DoubleBox frame on ch3 (OutOnRundownEnd left it alive under Full looks for the rest
+ * DoubleBox frame on the look channel (OutOnRundownEnd left it alive under Full looks for the rest
  * of the rundown). Next DoubleBox Take PLAYs a fresh piece; preroll LOADBGs the frame.
  * Headlines / post-intro MOD are fullscreen cam — they never call this helper.
+ *
+ * Not a standalone editorial element: the frame is intentionally part of the DoubleBox
+ * part type (injected by the Camera / GFX adapters whenever the part is a DoubleBox),
+ * so it appears and disappears with that part type, not with a Rundown Editor piece.
  */
 export function createDoubleBoxLoopPiece(
 	context: ICommonContext,

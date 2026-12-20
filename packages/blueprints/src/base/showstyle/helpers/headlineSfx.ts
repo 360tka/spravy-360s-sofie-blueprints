@@ -6,7 +6,6 @@ import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
-import { usesVmixProgram } from './visionMixer.js'
 
 /** Caspar PLAY path (no extension) — disk: `sofie-demo-media/assets/headline_sfx.wav`. */
 export const HEADLINE_SFX_FILE = 'assets/headline_sfx'
@@ -27,16 +26,15 @@ export const HEADLINE_SFX_FIRST_DELAY_MS = 400
 export const HEADLINE_SFX_NEXT_DELAY_MS = 300
 
 /**
- * Studio `audioLevels.headlineSfxVolume` (0–1 Caspar mixer). vMix-program
- * studios default to 0.5 (the sting rides the clean-GFX feed and reads loud);
- * other studios keep the previous level 1 unless explicitly configured.
+ * Studio `audioLevels.headlineSfxVolume` (0–1 Caspar mixer). Defaults to 0.5
+ * (the sting rides the clean-GFX feed into vMix and reads loud).
  */
 export function getHeadlineSfxVolume(config: StudioConfig): number {
 	const raw = config.audioLevels?.headlineSfxVolume
 	if (typeof raw === 'number' && Number.isFinite(raw)) {
 		return Math.min(1, Math.max(0, raw))
 	}
-	return usesVmixProgram(config) ? 0.5 : 1
+	return 0.5
 }
 
 /**

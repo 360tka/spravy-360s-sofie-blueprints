@@ -1,13 +1,13 @@
 import { IBlueprintAdLibPiece, IShowStyleUserContext, PieceLifespan } from '@sofie-automation/blueprints-integration'
 
-import { InputConfig, VisionMixerDevice } from '../../../$schemas/generated/main-studio-config.js'
-import { assertUnreachable, literal } from '../../../common/util.js'
+import { VmixInputConfig } from '../../../$schemas/generated/main-studio-config.js'
+import { literal } from '../../../common/util.js'
 import { AudioSourceType, SourceType } from '../../studio/helpers/config.js'
 import { SisyfosLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { getAudioObjectOnLayer, getAudioPrimaryObject } from '../helpers/audio.js'
 import { parseConfig } from '../helpers/config.js'
-import { createVisionMixerObjects } from '../helpers/visionMixer.js'
+import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
 
 export function getGlobalAdlibs(context: IShowStyleUserContext): IBlueprintAdLibPiece[] {
 	const config = parseConfig(context).studio
@@ -24,7 +24,7 @@ export function getGlobalAdlibs(context: IShowStyleUserContext): IBlueprintAdLib
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Camera),
 		content: {
 			timelineObjects: [
-				...createVisionMixerObjects(config, input, 0),
+				...createVMixTimelineObjects(input, 0),
 				getAudioPrimaryObject(config, [{ type: AudioSourceType.Host, index: 0 }]),
 			],
 		},
@@ -39,7 +39,7 @@ export function getGlobalAdlibs(context: IShowStyleUserContext): IBlueprintAdLib
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Camera),
 		content: {
 			timelineObjects: [
-				...createVisionMixerObjects(config, input, 0),
+				...createVMixTimelineObjects(input, 0),
 				getAudioPrimaryObject(config, [{ type: AudioSourceType.Remote, index: id }]),
 			],
 		},
@@ -79,32 +79,13 @@ export function getGlobalAdlibs(context: IShowStyleUserContext): IBlueprintAdLib
 		}),
 	]
 
-	context.logError('Checking vision mixer type')
-	context.logError('Vision mixer type: ' + config.visionMixer.type)
-	context.logError('Vision mixer defined Types: ' + JSON.stringify(VisionMixerDevice))
-	if (config.visionMixer.type === VisionMixerDevice.Atem) {
-		context.logError('Vision mixer type is found: Atem')
-		return [
-			...Object.values<InputConfig>(config.atemSources)
-				.filter((source) => source.type === SourceType.Camera)
-				.map((source, i) => makeCameraAdlib(i, source.input)),
-			...Object.values<InputConfig>(config.atemSources)
-				.filter((source) => source.type === SourceType.Remote)
-				.map((source, i) => makeRemoteAdlib(i, source.input)),
-			...hostMicOverrides,
-		]
-	} else if (config.visionMixer.type === VisionMixerDevice.VMix) {
-		context.logError('Vision mixer type is found: VMix')
-		return [
-			...Object.values<InputConfig>(config.vmixSources)
-				.filter((source) => source.type === SourceType.Camera)
-				.map((source, i) => makeCameraAdlib(i, source.input)),
-			...Object.values<InputConfig>(config.vmixSources)
-				.filter((source) => source.type === SourceType.Remote)
-				.map((source, i) => makeRemoteAdlib(i, source.input)),
-			...hostMicOverrides,
-		]
-	} else {
-		assertUnreachable(config.visionMixer.type)
-	}
+	return [
+		...Object.values<VmixInputConfig>(config.vmixSources)
+			.filter((source) => source.type === SourceType.Camera)
+			.map((source, i) => makeCameraAdlib(i, source.input)),
+		...Object.values<VmixInputConfig>(config.vmixSources)
+			.filter((source) => source.type === SourceType.Remote)
+			.map((source, i) => makeRemoteAdlib(i, source.input)),
+		...hostMicOverrides,
+	]
 }

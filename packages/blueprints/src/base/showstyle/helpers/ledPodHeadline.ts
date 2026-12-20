@@ -13,33 +13,28 @@ export const LED_POD_HEADLINE_FILE = 'assets/pod_headline'
 /** On-disk path for Package Manager (extension required; PLAY stays extensionless). */
 export const LED_POD_HEADLINE_PACKAGE_FILE = 'assets/pod_headline.png'
 
-/**
- * Segments that show opening headlines on LED (pod under ILU movs).
- */
-export function segmentUsesLedPodHeadline(segment: { name?: string; externalId?: string }): boolean {
-	const haystack = `${segment.externalId ?? ''} ${segment.name ?? ''}`.trim()
-	if (!haystack) return false
-	if (/\bseg-headlines?\b/i.test(haystack)) return true
-	return /(?<![\p{L}\p{N}])(?:headlines?|titulky)(?![\p{L}\p{N}])/iu.test(haystack)
-}
+/** The pod mixes out into the intro when the headlines segment ends. */
+export const LED_POD_HEADLINE_FADE_OUT_MS = 1000
 
 /**
- * LED layer 112 — `assets/pod_headline` above bg_loop (110), under ILU (115).
- * Baseline already PLAYs this from Activate; WithinPart reinforce during headline
- * Takes. Cleared on first DoubleBox via {@link createLedPodHeadlineClearPiece}.
+ * Editorial `pod-headline` piece on LED layer 112 — above bg_loop (110), under ILU (115).
+ * OutOnSegmentEnd carries it across the headline Takes; at the segment boundary Caspar
+ * plays the MIX outTransition, so the pod disappears during the intro instead of
+ * waiting for the first post-intro look.
  */
 export function createLedPodHeadlinePiece(
 	context: ICommonContext,
 	config: StudioConfig,
-	partExternalId: string
+	pieceExternalId: string,
+	startMs: number = 0
 ): IBlueprintPiece {
 	return literal<IBlueprintPiece>({
 		enable: {
-			start: 0,
+			start: startMs,
 		},
-		externalId: `${partExternalId}_led_pod_headline`,
+		externalId: pieceExternalId,
 		name: 'LED pod headline',
-		lifespan: PieceLifespan.WithinPart,
+		lifespan: PieceLifespan.OutOnSegmentEnd,
 		sourceLayerId: SourceLayer.LedPodHeadline,
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.LedPodHeadline),
 		content: {
@@ -56,6 +51,12 @@ export function createLedPodHeadlinePiece(
 						type: TSR.TimelineContentTypeCasparCg.MEDIA,
 						file: toCasparPlayPath(LED_POD_HEADLINE_FILE),
 						loop: true,
+						transitions: {
+							outTransition: {
+								type: TSR.Transition.MIX,
+								duration: LED_POD_HEADLINE_FADE_OUT_MS,
+							},
+						},
 					},
 				}),
 			],
@@ -66,32 +67,5 @@ export function createLedPodHeadlinePiece(
 				CasparCGLayers.CasparCGLedPodHeadline,
 			]),
 		],
-	})
-}
-
-/** EMPTY LED pod after headlines (first DoubleBox) so baseline PNG does not linger. */
-export function createLedPodHeadlineClearPiece(partExternalId: string): IBlueprintPiece {
-	return literal<IBlueprintPiece>({
-		enable: { start: 0 },
-		externalId: `${partExternalId}_led_pod_headline_clear`,
-		name: 'LED pod headline clear',
-		lifespan: PieceLifespan.OutOnRundownEnd,
-		sourceLayerId: SourceLayer.LedPodHeadline,
-		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.LedPodHeadline),
-		content: {
-			timelineObjects: [
-				literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-					id: '',
-					enable: { while: 1 },
-					layer: CasparCGLayers.CasparCGLedPodHeadline,
-					priority: 2,
-					content: {
-						deviceType: TSR.DeviceType.CASPARCG,
-						type: TSR.TimelineContentTypeCasparCg.MEDIA,
-						file: 'EMPTY',
-					},
-				}),
-			],
-		},
 	})
 }

@@ -13,7 +13,7 @@ export const RUNDOWN_EDITOR_GRAPHIC_PIECE_TYPES = [
 	'doublebox-ilu',
 	/**
 	 * Závěr avízo ILU — LED 115 over `bg_loop` (like headline ILU). CAM1 and
-	 * `l3d-odporucanie` stay on PGM via the Full look; do not route://4 onto LED.
+	 * `l3d-odporucanie` stay on PGM via the Full look; do not route onto LED.
 	 */
 	'ilu-zaver',
 	'l3d-headline',
@@ -44,9 +44,10 @@ export function isRundownEditorGraphicPieceType(pieceType: string): boolean {
  * Video piece types that play on dedicated Caspar layers (not VT/ClipPlayer takeover).
  * - `intro` → PGM IntroOverlay (210), above wipe / camera / gfx — never LED
  * - `bg-loop` → ClipPlayer1 (110), LED background behind camera
- * - `wipe` → PGM EffectsPlayer overlay + delayed MEDIA `route://N` cut (BG look transition)
+ * - `pod-headline` → LED headline pod underlay (112), segment-scoped
+ * - `wipe` → vMix Stinger1–4 (by wipe file) program transition onto the incoming look input
  */
-export const RUNDOWN_EDITOR_LAYERED_VIDEO_PIECE_TYPES = ['intro', 'bg-loop', 'wipe', 'outro'] as const
+export const RUNDOWN_EDITOR_LAYERED_VIDEO_PIECE_TYPES = ['intro', 'bg-loop', 'pod-headline', 'wipe', 'outro'] as const
 
 export type RundownEditorLayeredVideoPieceType = (typeof RUNDOWN_EDITOR_LAYERED_VIDEO_PIECE_TYPES)[number]
 
@@ -69,6 +70,7 @@ export function isRundownEditorLayeredVideoPieceType(pieceType: string): boolean
 export function playLayerForVideoPieceType(pieceType: RundownEditorLayeredVideoPieceType): VideoPlayLayer {
 	if (pieceType === 'intro' || pieceType === 'outro') return 'effects'
 	if (pieceType === 'wipe') return 'wipe'
+	if (pieceType === 'pod-headline') return 'led-pod'
 	return 'background'
 }
 

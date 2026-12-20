@@ -18,7 +18,7 @@ import {
 	HTTP_PROXY_PACKAGE_CONTAINER_ID,
 	INGEST_PACKAGE_CONTAINER_ID,
 } from '../../showstyle/helpers/mediaPackages.js'
-import { BlueprintConfig, StudioConfig, VisionMixerDevice } from '../helpers/config.js'
+import { BlueprintConfig, StudioConfig } from '../helpers/config.js'
 import { preprocessConfig } from '../preprocessConfig.js'
 import { getMappingsDefaults } from './mappings/index.js'
 
@@ -97,30 +97,15 @@ function generatePlayoutDevices(config: BlueprintConfig): BlueprintResultApplySt
 		},
 	}
 
-	if (config.studio.visionMixer.type === VisionMixerDevice.VMix) {
-		playoutDevices[config.studio.visionMixer.deviceId] = {
-			parentConfigId: 'playoutgateway',
-			options: literal<TSR.DeviceOptionsVmix>({
-				type: TSR.DeviceType.VMIX,
-				options: {
-					host: config.studio.visionMixer.host,
-					port: config.studio.visionMixer.port,
-				},
-			}),
-		}
-	}
-
-	if (config.studio.visionMixer.type === VisionMixerDevice.Atem) {
-		playoutDevices[config.studio.visionMixer.deviceId] = {
-			parentConfigId: 'playoutgateway',
-			options: literal<TSR.DeviceOptionsAtem>({
-				type: TSR.DeviceType.ATEM,
-				options: {
-					host: config.studio.visionMixer.host,
-					port: config.studio.visionMixer.port,
-				},
-			}),
-		}
+	playoutDevices[config.studio.visionMixer.deviceId] = {
+		parentConfigId: 'playoutgateway',
+		options: literal<TSR.DeviceOptionsVmix>({
+			type: TSR.DeviceType.VMIX,
+			options: {
+				host: config.studio.visionMixer.host,
+				port: config.studio.visionMixer.port,
+			},
+		}),
 	}
 
 	playoutDevices[config.studio.audioMixer.deviceId] = {

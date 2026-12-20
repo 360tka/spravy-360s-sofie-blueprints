@@ -7,7 +7,6 @@ import {
 
 import { SegmentProps } from './definitions/index.js'
 import { restoreVmixBedHistoryForGeneration } from './helpers/backgroundMusic.js'
-import { getCountupRevealClaimForGeneration } from './helpers/countupReveal.js'
 import { RundownMetadata } from './helpers/metadata.js'
 import { getLookSlotSequenceForGeneration } from './helpers/pgmLook.js'
 import { generateParts } from './part-adapters/index.js'
@@ -46,10 +45,5 @@ export function getSegment(context: ISegmentUserContext, ingestSegment: SofieIng
 		(context.rundown as Readonly<IBlueprintRundown<RundownMetadata>>).privateData?.vmixBedSegments
 	)
 
-	return generateParts(
-		context,
-		intermediateSegment,
-		getCountupRevealClaimForGeneration(context.rundownId),
-		getLookSlotSequenceForGeneration(context.rundownId)
-	)
+	return generateParts(context, intermediateSegment, getLookSlotSequenceForGeneration(context.rundownId))
 }

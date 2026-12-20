@@ -13,10 +13,10 @@ import { resolveSegmentType } from '../../../common/definitions/rundownEditorTyp
 import { literal } from '../../../common/util.js'
 import { PartType } from '../definitions/index.js'
 import { beginVmixBedGeneration, declaredVmixBedForIngestSegment } from '../helpers/backgroundMusic.js'
-import { beginCountupRevealGeneration } from '../helpers/countupReveal.js'
 import { RundownMetadata } from '../helpers/metadata.js'
 import { beginLookSlotGeneration } from '../helpers/pgmLook.js'
 import { normalizeEditorIngestPart, parseEditorPart } from '../sofie-editor-parsers/index.js'
+import { parseSpreadsheetPart } from '../spreadsheet-parsers/index.js'
 import { getBaseline } from './baseline.js'
 import { getGlobalActions } from './globalActions.js'
 import { getGlobalAdlibs } from './globalAdlibs.js'
@@ -28,6 +28,7 @@ export function getRundown(
 	context.logDebug(
 		'------------------------------- getRundown ----------------------------------------------------------------'
 	)
+	const isEditorIngest = ingestRundown.type === 'sofie-rundown-editor'
 	const bedSegments = ingestRundown.segments.map((segment) => {
 		const segmentType = segment.payload
 			? resolveSegmentType(segment.payload)
@@ -38,6 +39,11 @@ export function getRundown(
 		const declarableParts = segment.parts?.filter((part) => {
 			const partPayload = part.payload as EditorIngestPart | undefined
 			if (!Array.isArray(partPayload?.pieces)) return true
+			// getSegment picks the parser by ingest type: spreadsheet parts (e.g.
+			// a rejected Titles part) must be classified by the spreadsheet parser.
+			if (!isEditorIngest) {
+				return parseSpreadsheetPart(partPayload).type !== PartType.Invalid
+			}
 			// parseEditorPart needs the internal objectTypes convertIngestData
 			// produces; classify a clone — the normalization mutates pieces.
 			const cloned: EditorIngestPart = {
@@ -55,7 +61,6 @@ export function getRundown(
 			declaresBed: declaredVmixBedForIngestSegment({ parts: declarableParts }),
 		}
 	})
-	beginCountupRevealGeneration(ingestRundown.externalId)
 	beginLookSlotGeneration(ingestRundown.externalId)
 	beginVmixBedGeneration(ingestRundown.externalId, bedSegments)
 	const rundownMetadata: RundownMetadata = {

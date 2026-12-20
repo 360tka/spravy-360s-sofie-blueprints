@@ -30,9 +30,7 @@ These blueprints work with the [Rundown Editor](https://github.com/SuperFlyTV/so
 
 ### Optional (for full demo experience)
 
-- One of the following supported vision mixers:
-  - [Blackmagic ATEM](https://www.blackmagicdesign.com/products/atem)
-  - [vMix](https://www.vmix.com/)
+- [vMix](https://www.vmix.com/) as the vision mixer
 - A [Sisyfos Audio Controller](https://github.com/tv2/sisyfos-audio-controller) setup
 
 > 💡 If you don't have a supported vision mixer, CasparCG setup, or Sisyfos setup, that's okay. You can still proceed with the demo setup and skip the steps for the pieces you don't have.
@@ -72,15 +70,15 @@ These blueprints work with the [Rundown Editor](https://github.com/SuperFlyTV/so
    - Under the Devices heading, select Playout Gateway
    - In the Sub Devices section, click the plus button (`+`) to add a new device.
    - Click the edit button (pencil icon) to the right of the newly added device.
-   - If using an ATEM, give it a Device ID of `atem0`. If using vMix, give it a Device ID of `vmix0`.
-   - Select the appropriate Device Type from the dropdown.
+   - Give it a Device ID of `vmix0`.
+   - Select the vMix Device Type from the dropdown.
    - Fill out the Host and Port fields.
-     - For an ATEM, the port will be `9910`.
-     - For vMix, the port can be obtained from "Settings > Web Contoller". It defaults to `8088`.
+     - Use the vMix **TCP API** port, `8099` by default (the HTTP Web Controller port `8088` is only used for media polling). Blueprint configuration (`visionMixer.port`) may replace this manual setting.
 1. Go back to your studio's Blueprint Configuration page (Settings → Studios → your studio → Blueprint Configuration; `studio360` is the blueprint id, not your Studio document id).
    - Create and fill out the configuration for the devices you have.
-     - If using an ATEM for your vision mixer, ensure that you have the following inputs configured: 2 `camera`, 1 `remote`, 1 `mediaplayer`, and 1 `graphics`.
-     - If using vMix, ensure that you have all of the above and 1 `multiview` input configured. This input will be used for DVEs.
+     - Ensure that you have the following vMix inputs configured: 2 `camera`, 1 `remote`, 1 `mediaplayer`, 1 `graphics` and 1 `multiview` (used for DVEs).
+     - The `studio360` preset expects vMix **composite** look inputs: `lookAInput` 7 and `lookBInput` 8, each containing the camera (input 1) on layer 1 and that look's own Caspar NDI feed on layer 2 (above the camera). Create the NDI feed inputs yourself — `lookAFeedInput` 2 (Caspar ch2), `lookBFeedInput` 3 (Caspar ch3) — plus `cleanGfxInput` 4 (Caspar ch4, Overlay 1), and add each feed to its composite. Feeds must differ from the composites. Config validation only checks that feed inputs are set and distinct; it does not confirm the inputs exist in vMix.
+     - Checklist: camera 1, NDI feeds 2/3, clean GFX 4, beds 5/6, composites 7/8; Caspar needs 4 channels with an NDI consumer on 2/3/4.
    - After filling out this configuration, you may need to run migrations again. On the "[Upgrade Database](http://localhost:3000/settings/tools/migration)" page, click "Reset All Versions" then click "Run automatic migration procedure".
    - Click "Reload Baseline" (just above the "Attached Devices" section in the Studio settings).
 1. Restart the Playout Gateway.

@@ -6,14 +6,6 @@ import { SourceLayer } from './layers.js'
 export function getSourceLayer(): ISourceLayer[] {
 	const layers: ISourceLayer[] = [
 		{
-			_id: SourceLayer.Titles,
-			_rank: 200,
-			name: 'Titles',
-			abbreviation: 'VT',
-			type: SourceLayerType.VT,
-			onPresenterScreen: true,
-		},
-		{
 			_id: SourceLayer.PgmIntro,
 			_rank: 198,
 			name: 'Intro',
@@ -99,7 +91,7 @@ export function getSourceLayer(): ISourceLayer[] {
 			name: 'PGM L3D',
 			abbreviation: 'L3dP',
 			// No exclusiveGroup. Output is GFX (not flattened PGM) so overlays coexist
-			// with Camera in the UI while Caspar still plays on channel 2.
+			// with Camera in the UI while Caspar still plays the graphic on the clean-GFX feed.
 		},
 		{
 			_id: SourceLayer.PgmDoubleBoxLoop,
@@ -147,7 +139,7 @@ export function getSourceLayer(): ISourceLayer[] {
 			_id: SourceLayer.PgmRoute,
 			type: SourceLayerType.GRAPHICS,
 			_rank: 207,
-			name: 'PGM route',
+			name: 'Look cut',
 			abbreviation: 'Rte',
 			isHidden: true,
 			// Hard-cut look routing; wiped Takes use PgmWipe instead.

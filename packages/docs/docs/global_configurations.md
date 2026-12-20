@@ -10,17 +10,9 @@ The Demo Blueprints come with a set of globally-configurable parameters, some of
 
 These are the config parameters for the Studio. They can be accessed from the [Studio Blueprint Configuration page](http://localhost:3000/settings/studio/studio0/blueprint-config).
 
-### Vision Mixer Type
+### Vision Mixer
 
-This is where you can choose between using a Blackmagic ATEM or vMix.
-
-### ATEM Sources
-
-This is how the blueprints know which ATEM inputs correspond to cameras, remotes, graphics, etc. Configuring these is required. See the [README](https://github.com/SuperFlyTV/sofie-demo-blueprints#readme) for more information.
-
-### ATEM Outputs
-
-This is where you can configure fixed aux outputs for your ATEM, such as always outputting Camera 1 to Aux 1, Remote 1 to Aux 2, etc.
+vMix is the only supported vision mixer. Set its host and TCP API port under `visionMixer`.
 
 ### vMix Sources
 
@@ -40,29 +32,21 @@ This is how the blueprints know how much to preroll certain pieces by to account
 
 ### Hypercomposed output channels
 
-LED / PGM / BG look channel numbers for the Caspar hypercomposed topology:
+LED / PGM / BG look channel numbers for the vMix program-switching topology (these are the defaults when `casparcg.hypercomposed` is omitted; studios that relied on the old implicit defaults PGM 2 / BG A 3 / BG B 4 must now set them explicitly or re-wire):
 
 | Key | Default | Role |
 |-----|--------:|------|
 | `ledChannel` | 1 | LED wall (bg loop + headline ILU) |
-| `pgmChannel` | 2 | Route bus + persistent overlays (logo-bug, intro) |
-| `bgChannelA` | 3 | **DoubleBox** look (cam + ILU + `db_loop` + L3D; render-only) |
-| `bgChannelB` | 4 | **Full** look (headlines / SYN / weather / fullscreen cam; render-only) |
+| `pgmChannel` | 4 | Clean-GFX channel only (logo, countup, intro/outro, headline L3Ds) — NDI into the vMix clean-GFX input, keyed on Overlay 1 |
+| `bgChannelA` | 2 | Look A render channel (NDI out "A") |
+| `bgChannelB` | 3 | Look B render channel (NDI out "B") |
 | `lookPrerollMs` | 1500 | Extra preroll on wiped Takes so CEF + clips can cue on the idle BG channel |
 
 `caspar.config` must declare **at least 4 channels**. Four 1080p50 channels can be GPU-heavy — confirm headroom on the studio box if playback stutters.
 
-Look channels are **semantic** (not index ping-pong): DoubleBox parts always route `route://{bgChannelA}` (default **3**); headlines and other Full parts always route `route://{bgChannelB}` (default **4**). All hypercomposed wiped Takes PLAY the wipe on PGM EffectsPlayer (200) and hard-cut MEDIA `route://N` at the wipe cut point (DoubleBox → ch3, Full-section → ch4). Logo-bug stays on PGM layer 123 above the route so it is not wiped away. Full contract table: [PGM route contract](./pgm_route_contract.md).
+Look channels ping-pong: each look-bearing Take claims the idle look slot (Caspar ch2 = look A, ch3 = look B, each fed over NDI into its vMix look input), and the off-air slot is dressed before the Take. vMix switches PROGRAM to that look input with the part's stinger (`Stinger1–4`, from the editorial `wipe` piece) or a `Cut`. Clean graphics (headline L3Ds, intro/outro, the Počítadlo countup) live on Caspar ch4, keyed on vMix Overlay 1. Each look slot **must** have a feed input (`vmixProgram.lookAFeedInput` / `lookBFeedInput`); the studio config validation reports an error otherwise.
 
-**vMix studios** (`visionMixer.type: Vmix`) rewire the same Caspar outputs differently — vMix owns the program bus, so there is no route bus and the looks must land on the channels vMix reads as inputs:
-
-| Key | vMix value | Role |
-|-----|-----------:|------|
-| `pgmChannel` | **4** | Clean-GFX channel only (logo, countup, intro/outro, look L3Ds) — keyed over the vMix program, no routes or wipes |
-| `bgChannelA` | **2** | Look A render channel (NDI out "A") |
-| `bgChannelB` | **3** | Look B render channel (NDI out "B") |
-
-`vmixProgram` input numbers then name the vMix inputs fed by those channels (e.g. `lookAInput` 2 = NDI A, `lookBInput` 3 = NDI B, `cleanGfxInput` 4 = NDI GFX). Leaving the ATEM defaults (`pgmChannel` 2, BG 3/4) makes look content — including `bg_loop` — appear on the clean-GFX input while PGM graphics and L3Ds land on the look-A input. Set `visionMixer.port` to the vMix TCP API port **8099**; the HTTP API port 8088 is used only by input media polling, not commands.
+Each look is a vMix **composite** input (`vmixProgram.lookAInput` / `lookBInput`): the camera (`cameraInput`) on layer 1 and that look's own raw Caspar NDI **feed** input (`lookAFeedInput` / `lookBFeedInput`) on layer 2, above the camera. The feed is **not** the composite — they must be different inputs. For the `studio360` preset: composites `lookAInput` 7 / `lookBInput` 8; feeds `lookAFeedInput` 2 (Caspar ch2 NDI) / `lookBFeedInput` 3 (Caspar ch3 NDI); `cleanGfxInput` 4 (Caspar ch4 NDI); `cameraInput` 1. Set `visionMixer.port` to the vMix TCP API port **8099**; the HTTP API port 8088 is used only by input media polling, not commands.
 
 ## Showstyle Configuration
 
@@ -70,4 +54,4 @@ These are the config parameters for the Showstyle. They can be accessed from the
 
 ### DVE Presets
 
-This is where the DVE configuration for Split Pieces is defined. Default values are provided for a "two split" setup. These parameters only apply to ATEM vision mixers.
+This is where the DVE configuration for Split Pieces is defined. Default values are provided for a "two split" setup.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
+import { PieceLifespan } from '@sofie-automation/blueprints-integration'
 
 import {
 	bgMusicBedForFileName,
@@ -16,18 +16,9 @@ import {
 	setVmixBedForPartGeneration,
 } from '../base/showstyle/helpers/backgroundMusic.js'
 import { StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
-import { CasparCGLayers, VMixLayers } from '../base/studio/layers.js'
+import { VMixLayers } from '../base/studio/layers.js'
 import { SomeObject } from '../common/definitions/objects.js'
-import { hybridCasparConfig } from './helpers/smokeRundownIngest.js'
-
-const mockContext = {
-	getHashId: (origin: string) => `hash_${origin}`,
-	unhashId: (hash: string) => hash,
-	logDebug: () => undefined,
-	logInfo: () => undefined,
-	logWarning: () => undefined,
-	logError: () => undefined,
-}
+import { baseStudioConfig } from './helpers/smokeRundownIngest.js'
 
 function createRequiredBedPiece(...args: Parameters<typeof createBackgroundMusicBedPiece>) {
 	const piece = createBackgroundMusicBedPiece(...args)
@@ -59,10 +50,10 @@ describe('koliska bed envelope', () => {
 
 describe('bg-music piece declarations', () => {
 	const vmixStudioConfig: StudioConfig = {
-		...hybridCasparConfig,
+		...baseStudioConfig,
 		visionMixer: { type: VisionMixerDevice.VMix, host: '127.0.0.1', port: 8088, deviceId: 'vmix0' },
 		casparcg: {
-			...hybridCasparConfig.casparcg,
+			...baseStudioConfig.casparcg,
 			hypercomposed: { ledChannel: 1, pgmChannel: 4, bgChannelA: 2, bgChannelB: 3 },
 		},
 		vmixSources: {},
@@ -115,13 +106,7 @@ describe('bg-music piece declarations', () => {
 	})
 
 	it('emits a vMix switch piece: declared bed plays flat, other bed is muted', () => {
-		const piece = createRequiredBedPiece(
-			mockContext,
-			vmixStudioConfig,
-			'loops/bg_music_c.wav',
-			'BG music C',
-			'part-x_bg_music'
-		)
+		const piece = createRequiredBedPiece(vmixStudioConfig, 'loops/bg_music_c.wav', 'BG music C', 'part-x_bg_music')
 		const layers = (piece?.content.timelineObjects ?? []).map((tl) => String(tl.layer))
 		expect(layers).toContain(VMixLayers.VMixBedC)
 		expect(layers).toContain(VMixLayers.VMixBedCAudio)
@@ -150,28 +135,7 @@ describe('bg-music piece declarations', () => {
 		expect((muteD?.content as { muted?: boolean }).muted).toBe(true)
 
 		// A file that maps to no bed input cannot switch vMix inputs — no piece.
-		expect(
-			createBackgroundMusicBedPiece(mockContext, vmixStudioConfig, 'loops/other.wav', 'x', 'x_bg_music')
-		).toBeUndefined()
-	})
-
-	it('emits the bed file on the Caspar audio layers for Caspar-owned beds', () => {
-		const piece = createRequiredBedPiece(
-			mockContext,
-			hybridCasparConfig,
-			'loops/bg_music_a.wav',
-			'BG music A',
-			'part-y_bg_music'
-		)
-		const timelines = piece?.content.timelineObjects ?? []
-		expect(timelines.map((tl) => tl.layer)).toEqual([
-			CasparCGLayers.CasparCGAudioBed,
-			CasparCGLayers.CasparCGAudioBedPgm,
-		])
-		for (const tl of timelines) {
-			expect((tl.content as TSR.TimelineContentCCGMedia).file).toBe('loops/bg_music_a')
-		}
-		expect(piece?.expectedPackages).toHaveLength(1)
+		expect(createBackgroundMusicBedPiece(vmixStudioConfig, 'loops/other.wav', 'x', 'x_bg_music')).toBeUndefined()
 	})
 
 	it('declared beds persist by editorial rank and later declarations can switch back', () => {
@@ -207,10 +171,10 @@ describe('bg-music piece declarations', () => {
 describe('Outro background music ending', () => {
 	it('fades the active vMix bed, keeps inactive beds muted, and then stops inputs', () => {
 		const vmixStudioConfig: StudioConfig = {
-			...hybridCasparConfig,
+			...baseStudioConfig,
 			visionMixer: { type: VisionMixerDevice.VMix, host: '127.0.0.1', port: 8088, deviceId: 'vmix0' },
 			casparcg: {
-				...hybridCasparConfig.casparcg,
+				...baseStudioConfig.casparcg,
 				hypercomposed: { ledChannel: 1, pgmChannel: 4, bgChannelA: 2, bgChannelB: 3 },
 			},
 			vmixSources: {},

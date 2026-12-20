@@ -33,7 +33,7 @@ function* walkObjects(node: unknown): Generator<JsonSchemaObject> {
 	for (const value of Object.values<unknown>(obj)) yield* walkObjects(value)
 }
 
-const TABLE_PROPERTIES = ['atemSources', 'atemOutputs', 'vmixSources', 'sisyfosSources'] as const
+const TABLE_PROPERTIES = ['vmixSources', 'sisyfosSources'] as const
 
 describe('studioConfigSchema (dereferenced manifest schema)', () => {
 	it('uses no object-valued additionalProperties anywhere (Sofie renders tables from patternProperties)', () => {
@@ -58,6 +58,35 @@ describe('studioConfigSchema (dereferenced manifest schema)', () => {
 		expect(columns).toBeDefined()
 		for (const column of Object.keys(columns)) {
 			expect(typeof (columns[column] as JsonSchemaObject).type).toBe('string')
+		}
+	})
+
+	it('is vMix-only: no ATEM tables, vision mixer type enum is Vmix', () => {
+		const properties = schema.properties as JsonSchemaObject
+		expect(properties.atemSources).toBeUndefined()
+		expect(properties.atemOutputs).toBeUndefined()
+		expect(schema.required).not.toContain('atemSources')
+		expect(schema.required).not.toContain('atemOutputs')
+		const visionMixer = properties.visionMixer as JsonSchemaObject
+		const type = (visionMixer.properties as JsonSchemaObject).type as JsonSchemaObject
+		expect(type.enum).toEqual(['Vmix'])
+		expect(Studio360Config.visionMixer.type).toBe('Vmix')
+	})
+
+	it('hypercomposed is an optional settings bag without Caspar-switched options', () => {
+		const properties = schema.properties as JsonSchemaObject
+		const casparcg = properties.casparcg as JsonSchemaObject
+		const hypercomposed = (casparcg.properties as JsonSchemaObject).hypercomposed as JsonSchemaObject
+		expect(casparcg.required).not.toContain('hypercomposed')
+		expect(hypercomposed.required).toEqual([])
+		const keys = Object.keys(hypercomposed.properties as JsonSchemaObject)
+		expect(keys).toEqual(
+			expect.arrayContaining(['ledChannel', 'pgmChannel', 'bgChannelA', 'bgChannelB', 'lookPrerollMs'])
+		)
+		// Legacy Caspar-switched keys stay accepted (so existing studio configs still validate) but are ignored.
+		for (const legacy of ['camIngestChannel', 'pgmCameraProducer', 'pgmCameraVideoFilter']) {
+			const prop = (hypercomposed.properties as JsonSchemaObject)[legacy] as JsonSchemaObject
+			expect(prop.description).toMatch(/^Deprecated: ignored/)
 		}
 	})
 

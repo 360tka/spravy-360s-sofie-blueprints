@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { IBlueprintPieceType, PieceLifespan } from '@sofie-automation/blueprints-integration'
+import { IBlueprintPieceType, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { CameraProps, PartProps } from '../base/showstyle/definitions/index.js'
@@ -11,7 +11,7 @@ import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.
 import { PartContext } from '../common/context.js'
 import { ObjectType, SomeObject, VideoObject } from '../common/definitions/objects.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -45,7 +45,7 @@ const context = mockSegmentContext() as never
 describe('duplicated layered videos from the preset-copy bug', () => {
 	it('collapses duplicated wipes to one piece, preferring the editorially filled copy', () => {
 		// Copy-bug shape: blank preset-seeded copy first, filled clone second.
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
 			wipeObject('seeded-blank'),
 			wipeObject('cloned-filled', 'wipes/wipe_sjv'),
 		])
@@ -56,13 +56,13 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 	})
 
 	it('still emits exactly one wipe piece when every copy is blank (default file)', () => {
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [wipeObject('a'), wipeObject('b')])
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [wipeObject('a'), wipeObject('b')])
 
 		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))).toHaveLength(1)
 	})
 
 	it('collapses duplicated intro overlays, preferring the filled copy', () => {
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
 			effectsObject('seeded-blank'),
 			effectsObject('cloned-filled', 'assets/intro_michal.mov'),
 		])
@@ -73,7 +73,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 	})
 
 	it('keeps distinct playLayers independent', () => {
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
 			wipeObject('wipe', 'wipes/wipe'),
 			effectsObject('intro', 'assets/intro_michal.mov'),
 		])
@@ -87,7 +87,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		// flag — the explicit editorial duplicate must win regardless of array order.
 		const defaulted = wipeObject('seeded-defaulted', 'wipes/wipe')
 		defaulted.attributes.fileNameDefaulted = true
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
 			defaulted,
 			wipeObject('cloned-themed', 'wipes/wipe_sjv'),
 		])
@@ -103,7 +103,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		const defaulted = wipeObject('seeded-defaulted', 'wipes/wipe')
 		defaulted.attributes.fileNameDefaulted = true
 		const explicit = wipeObject('cloned-explicit', 'wipes/wipe')
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [defaulted, explicit])
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [defaulted, explicit])
 
 		const wipePieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
 		expect(wipePieces).toHaveLength(1)
@@ -120,7 +120,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		intro.attributes.videoPieceType = 'intro'
 		const outro = effectsObject('outro-clip', 'assets/outro')
 		outro.attributes.videoPieceType = 'outro'
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [intro, outro])
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [intro, outro])
 
 		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))).toHaveLength(2)
 	})
@@ -131,7 +131,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		seeded.attributes.fileNameDefaulted = true
 		const clone = effectsObject('clone-filled', 'assets/outro_custom')
 		clone.attributes.videoPieceType = 'outro'
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [seeded, clone])
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [seeded, clone])
 
 		const outroPieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))
 		expect(outroPieces).toHaveLength(1)
@@ -151,7 +151,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		const defaulted = effectsObject('defaulted-second', 'assets/intro_michal')
 		defaulted.attributes.videoPieceType = 'intro'
 		defaulted.attributes.fileNameDefaulted = true
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [blank, defaulted])
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [blank, defaulted])
 
 		const introPieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))
 		expect(introPieces).toHaveLength(1)
@@ -161,7 +161,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 	it('keeps legacy untyped intro and outro objects separate, deriving type from filename', () => {
 		// Objects normalized before videoPieceType existed (kept in Core ingest data
 		// and regenerated after a blueprint update) must not collapse into each other.
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
 			effectsObject('legacy-intro', 'assets/intro_michal'),
 			effectsObject('legacy-outro', 'assets/outro'),
 		])
@@ -172,13 +172,13 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 	it('keeps sequential clips on the same layer at different times', () => {
 		const first = effectsObject('early', 'assets/intro_michal.mov')
 		const late = { ...effectsObject('late', 'assets/outro.mov'), objectTime: 20000 }
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [first, late])
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [first, late])
 
 		expect(pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmIntro as string))).toHaveLength(2)
 	})
 
 	it('collapses simultaneous copies even when both carry non-default files', () => {
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [
 			wipeObject('a', 'wipes/wipe_sjv'),
 			wipeObject('b', 'wipes/wipe_sport'),
 		])
@@ -192,7 +192,7 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		// ForceMute audio objects that would duck playback/host audio mid-part.
 		const early = wipeObject('early-wipe', 'wipes/wipe_sjv')
 		const late = { ...wipeObject('late-wipe', 'wipes/wipe_sport'), objectTime: 20000 }
-		const pieces = parseLayeredVideosFromObjects(context, hybridCasparConfig, [late, early])
+		const pieces = parseLayeredVideosFromObjects(context, baseStudioConfig, [late, early])
 
 		const wipePieces = pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
 		expect(wipePieces).toHaveLength(1)
@@ -257,18 +257,19 @@ describe('duplicated layered videos from the preset-copy bug', () => {
 		const parsed = segment.parts.find((part) => part.payload.name === 'Gabriela Kajtárová')
 		if (!parsed) throw new Error('mod part did not parse')
 		const partContext = new PartContext(mockSegmentContext(), parsed.payload.externalId)
-		const result = generateCameraPart(partContext, parsed as PartProps<CameraProps>, undefined as never)
+		const result = generateCameraPart(partContext, parsed as PartProps<CameraProps>, undefined)
 
 		const wipePieces = result.pieces.filter((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
 		expect(wipePieces).toHaveLength(1)
 		expect(wipePieces[0].pieceType).toBe(IBlueprintPieceType.InTransition)
 		// Provenance flow end-to-end: the seeded copy was blanked above and ingest
 		// default-fills it — the editorially explicit themed clone must survive.
-		// (The transition rewrite replaces the piece name with the route label, so
-		// assert on the overlay media file inside the timeline.)
-		const mediaFiles = (wipePieces[0].content.timelineObjects ?? []).map((obj) =>
-			'file' in obj.content ? String(obj.content.file) : ''
-		)
-		expect(mediaFiles.some((file) => file.includes('wipe_sjv'))).toBe(true)
+		// vMix plays the stinger: the themed clone's wipe_sjv maps to Stinger2 (a blank
+		// seeded default would have fired Stinger1).
+		const stingers = (wipePieces[0].content.timelineObjects ?? [])
+			.map((obj) => obj.content as TSR.TimelineContentVMixProgram)
+			.filter((content) => content.type === TSR.TimelineContentTypeVMix.PROGRAM)
+			.map((content) => content.transition?.effect)
+		expect(stingers).toEqual([TSR.VMixTransitionType.Stinger2])
 	})
 })

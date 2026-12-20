@@ -21,8 +21,9 @@ import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { getClipPlayerInput, parseClipVolume } from './clips.js'
+import { createCountupRevealAdLib, createCountupRevealPiece } from './countupReveal.js'
 import { createMediaFileExpectedPackage, toCasparPlayPath } from './mediaPackages.js'
-import { createVisionMixerObjects } from './visionMixer.js'
+import { createVMixTimelineObjects } from './visionMixer.js'
 
 export interface GraphicsResult {
 	pieces: IBlueprintPiece[]
@@ -56,6 +57,20 @@ function resolveCasparTemplateName(clipName: string): string {
 function isPocasieGraphic(object: GraphicObjectBase): boolean {
 	const clip = normalizeGraphicClipName(object.clipName)
 	return clip === 'gfx/pocasie' || clip === 'gfx/weather'
+}
+
+/**
+ * Editorial Počítadlo object (RE `logo-bug` piece / legacy template attr). Never
+ * parsed as a plain graphic — part generation turns it into the countup reveal
+ * piece (`gfx/logo-counter` with milestones/ticks), so the counter only airs
+ * when the piece is editorially present.
+ */
+export function isLogoBugObject(object: SomeObject): boolean {
+	return (
+		object.objectType === ObjectType.Graphic &&
+		typeof object.clipName === 'string' &&
+		/logo-bug/i.test(normalizeGraphicClipName(object.clipName))
+	)
 }
 
 /**
@@ -94,8 +109,8 @@ function isDoubleboxIlu(object: GraphicObjectBase): boolean {
 }
 
 /**
- * Závěr avízo ILU — windowed (~60–68%) alpha on LED 115 over baseline `bg_loop`.
- * CAM1 and `l3d-odporucanie` stay on the Full look (PGM). Never `route://4` on LED
+ * Závěr avízo ILU — windowed (~60–68%) alpha on LED 115 over the editorial `bg_loop`.
+ * CAM1 and `l3d-odporucanie` stay on the Full look (PGM). Never routed onto LED
  * (that put CAM1 on the wall).
  */
 function isIluZaver(object: GraphicObjectBase): boolean {
@@ -324,7 +339,7 @@ const HEADLINE_ILU_FULLSCREEN_FILL = {
 export const DEFAULT_POCASIE_BG_FILE = 'assets/bg_pocasie'
 
 /** Default Caspar mixer volume for ILU MEDIA when RE leaves volume unset. */
-export const DEFAULT_ILU_VOLUME = 0.5
+export const DEFAULT_ILU_VOLUME = 0.1
 
 /** Default city rows when RE weather piece has no `cities` JSON (matches gfx/pocasie.html). */
 export const DEFAULT_POCASIE_CITIES = [
@@ -665,10 +680,10 @@ function getGraphicTlObject(
 	}
 
 	// Počasie: transparent HTML over Full-look stack:
-	// bg_loop stays on ClipPlayer2 (baseline / fullBgLoop); bg_pocasie on ILU layer above it;
+	// bg_loop stays on ClipPlayer2 (editorial bg-loop / fullBgLoop); bg_pocasie on ILU layer above it;
 	// city-card HTML on PGM L3D.
 	if (isPocasieGraphic(object)) {
-		const fullscreenAtemInput = getClipPlayerInput(config)
+		const fullscreenVisionMixerInput = getClipPlayerInput(config)
 		const templateName = resolveCasparTemplateName('gfx/pocasie')
 		const templateData = getTemplateAttributes(templateName, object.attributes)
 		return [
@@ -702,7 +717,7 @@ function getGraphicTlObject(
 					useStopCommand: true,
 				},
 			}),
-			...createVisionMixerObjects(config, fullscreenAtemInput?.input || 0, config.casparcgLatency),
+			...createVMixTimelineObjects(fullscreenVisionMixerInput?.input || 0, config.casparcgLatency),
 		]
 	}
 
@@ -721,7 +736,7 @@ function getGraphicTlObject(
 	}
 
 	const clipName = resolveCasparTemplateName(object.clipName)
-	const fullscreenAtemInput = getClipPlayerInput(config)
+	const fullscreenVisionMixerInput = getClipPlayerInput(config)
 	const isFullscreen = isFullscreenGraphic(clipName)
 
 	return [
@@ -745,7 +760,7 @@ function getGraphicTlObject(
 			},
 		}),
 		...(isFullscreen
-			? createVisionMixerObjects(config, fullscreenAtemInput?.input || 0, config.casparcgLatency)
+			? createVMixTimelineObjects(fullscreenVisionMixerInput?.input || 0, config.casparcgLatency)
 			: []),
 	]
 }
@@ -950,11 +965,34 @@ export function parseGraphicsFromObjects(
 	// a leftover doublebox-ilu object must not draw the shell's left window on PGM.
 	const hasIluZaver = partHasIluZaverObject(objects)
 
+	// Editorial Počítadlo: not a plain graphic — it becomes the countup reveal
+	// piece here (inside the adapter pipeline, so the wipe-end retime in
+	// finalizeHypercomposedPart sees it), and only when the piece is in the rundown.
+	const logoBug = graphicsObjects.find((o) => isLogoBugObject(o) && !o.isAdlib)
+	const countupPieces =
+		logoBug && context
+			? [
+					createCountupRevealPiece(context, config, logoBug.id, {
+						startMs: logoBug.objectTime ?? 0,
+						durationMs: logoBug.duration,
+					}),
+				]
+			: []
+
 	return {
-		pieces: graphicsObjects
-			.filter((o) => !o.isAdlib && !(hasIluZaver && isDoubleboxIlu(o)))
-			.map((o) => parseGraphic(config, o, context)),
-		adLibPieces: graphicsObjects.filter((o) => !!o.isAdlib).map((o, i) => parseAdlibGraphic(config, o, i, context)),
+		pieces: [
+			...countupPieces,
+			...graphicsObjects
+				.filter((o) => !o.isAdlib && !isLogoBugObject(o) && !(hasIluZaver && isDoubleboxIlu(o)))
+				.map((o) => parseGraphic(config, o, context)),
+		],
+		adLibPieces: graphicsObjects
+			.filter((o) => !!o.isAdlib)
+			.flatMap((o, i) => {
+				if (!isLogoBugObject(o)) return [parseAdlibGraphic(config, o, i, context)]
+				// Manual Počítadlo; without a context it cannot be built, and the retired plain template is never used.
+				return context ? [createCountupRevealAdLib(context, config, o.id, i)] : []
+			}),
 	}
 }
 function getGraphicLifespan(sourceLayer: SourceLayer, object: GraphicObjectBase): PieceLifespan {

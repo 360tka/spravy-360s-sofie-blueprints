@@ -19,7 +19,7 @@ import { parseGraphicsFromObjects } from '../helpers/graphics.js'
 import { createMediaFileExpectedPackage } from '../helpers/mediaPackages.js'
 import { finalizeHypercomposedPart, LookSlot } from '../helpers/pgmLook.js'
 import { createScriptPiece } from '../helpers/script.js'
-import { createVisionMixerObjects } from '../helpers/visionMixer.js'
+import { createVMixTimelineObjects } from '../helpers/visionMixer.js'
 
 /** Generate a VT part — video clip on the look clip layer (SYN/VT). */
 export function generateVTPart(
@@ -56,7 +56,7 @@ export function generateVTPart(
 			fileName: part.payload.clipProps.fileName,
 
 			timelineObjects: [
-				...createVisionMixerObjects(config, visionMixerInput?.input || 0, config.casparcgLatency),
+				...createVMixTimelineObjects(visionMixerInput?.input || 0, config.casparcgLatency),
 
 				literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
 					id: '',

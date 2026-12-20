@@ -51,34 +51,6 @@ export const DVEDesigns: Record<DVELayouts, DVELayout> = {
 	],
 }
 
-export function parseSuperSourceProps(
-	context: IShowStyleContext,
-	partProps: DVEProps
-): TSR.TimelineContentAtemSsrcProps['ssrcProps'] {
-	const config = parseConfig(context)
-	const layoutName = partProps.layout || config.dvePresets[0].name
-	const layout = config.dvePresets.find((p) => p.name === layoutName)
-
-	return literal<TSR.TimelineContentAtemSsrcProps['ssrcProps']>({
-		artFillSource: layout?.preset.properties?.artFillSource || 0,
-		artCutSource: layout?.preset.properties?.artCutSource || 0,
-		artOption: layout?.preset.properties?.artOption || 0,
-		...(layout?.preset.properties?.artPreMultiplied === false
-			? {
-					artPreMultiplied: false,
-					artInvertKey: layout?.preset.properties.artInvertKey,
-					artClip: layout?.preset.properties.artClip * 10,
-					artGain: layout?.preset.properties.artGain * 10,
-				}
-			: { artPreMultiplied: true }),
-		...(layout?.preset.border?.borderEnabled
-			? {
-					...layout?.preset.border,
-				}
-			: { borderEnabled: false }),
-	})
-}
-
 export function parseSuperSourceLayout(context: IShowStyleContext, partProps: DVEProps): TSR.SuperSourceBox[] {
 	const config = parseConfig(context)
 	const layoutName = partProps.layout || config.dvePresets[0].name
@@ -91,24 +63,24 @@ export function parseSuperSourceLayout(context: IShowStyleContext, partProps: DV
 
 export function dveLayoutToContent(
 	config: StudioConfig,
-	ssrcLayout: TSR.TimelineContentAtemSsrc['ssrc'],
+	ssrcLayout: { boxes: TSR.SuperSourceBox[] },
 	allBoxes: DVEProps['inputs']
 ): Pick<SplitsContent, 'boxSourceConfiguration'> {
 	function boxSource(
 		info: DVEProps['inputs'][any],
-		atemBox: TSR.SuperSourceBox | undefined
+		superSourceBox: TSR.SuperSourceBox | undefined
 	): SplitsContentBoxContent & SplitsContentBoxProperties {
-		const geometry = atemBox
+		const geometry = superSourceBox
 			? literal<SplitsContentBoxProperties['geometry']>({
-					x: (atemBox.x || 0) / 3200 + 0.5,
-					y: 0.5 - (atemBox.y || 0) / 1800,
-					scale: (atemBox.size || 0) / 1000,
-					crop: atemBox.cropped
+					x: (superSourceBox.x || 0) / 3200 + 0.5,
+					y: 0.5 - (superSourceBox.y || 0) / 1800,
+					scale: (superSourceBox.size || 0) / 1000,
+					crop: superSourceBox.cropped
 						? {
-								left: (atemBox.cropLeft || 0) / 32000,
-								right: (atemBox.cropRight || 0) / 32000,
-								top: (atemBox.cropTop || 0) / 18000,
-								bottom: (atemBox.cropBottom || 0) / 18000,
+								left: (superSourceBox.cropLeft || 0) / 32000,
+								right: (superSourceBox.cropRight || 0) / 32000,
+								top: (superSourceBox.cropTop || 0) / 18000,
+								bottom: (superSourceBox.cropBottom || 0) / 18000,
 							}
 						: undefined,
 				})

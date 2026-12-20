@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
-import { ICommonContext, PieceLifespan } from '@sofie-automation/blueprints-integration'
+import { ICommonContext, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
-import { resolveWipeAirCutMs } from '../base/showstyle/helpers/clips.js'
 import {
 	createLedPodHeadlinePiece,
+	LED_POD_HEADLINE_FADE_OUT_MS,
 	LED_POD_HEADLINE_FILE,
-	segmentUsesLedPodHeadline,
 } from '../base/showstyle/helpers/ledPodHeadline.js'
-import { createLookSlotSequence } from '../base/showstyle/helpers/pgmLook.js'
+import { createLookSlotSequence, LOOK_HARD_CUT_KEEPALIVE_MS } from '../base/showstyle/helpers/pgmLook.js'
+import { vmixProgramCutMs } from '../base/showstyle/helpers/visionMixer.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -28,7 +28,7 @@ function generateSmokeSegment(segmentId: string, stripLedPieces = false) {
 	}
 	const ingest = smokeExportToIngestSegment(exportData, segmentId)
 	const intermediate = convertIngestData(mockIngestContext, ingest)
-	return generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+	return generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 }
 
 describe('editorial LED Background pieces', () => {
@@ -41,7 +41,8 @@ describe('editorial LED Background pieces', () => {
 		expect(led?.sourceLayerId).toBe(SourceLayer.LedBgLoopZoom)
 		expect(led?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		expect(led?.enable).toMatchObject({
-			start: resolveWipeAirCutMs({ cutPoint: 420 }, 2500, 'wipes/wipe'),
+			// vMix program cut: stinger cover cut + preview lead (Take-relative route flip).
+			start: vmixProgramCutMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS),
 		})
 		expect((led?.enable as { duration?: number } | undefined)?.duration).toBeUndefined()
 		expect(led?.postrollDuration ?? 0).toBe(0)
@@ -92,20 +93,23 @@ describe('editorial LED Background pieces', () => {
 })
 
 describe('LED pod headline', () => {
-	it('matches headlines segments only', () => {
-		expect(segmentUsesLedPodHeadline({ externalId: 'seg-headlines', name: 'HEADLINES' })).toBe(true)
-		expect(segmentUsesLedPodHeadline({ externalId: 'seg-tema-1', name: 'Obchodný register' })).toBe(false)
-	})
-
-	it('plays assets/pod_headline on LED layer 112', () => {
+	it('plays assets/pod_headline as a segment-scoped editorial piece that mixes out into the intro', () => {
 		const context = {
 			getHashId: (s: string) => s,
 		} as unknown as ICommonContext
-		const piece = createLedPodHeadlinePiece(context, hybridCasparConfig, 'part-hl-1')
+		const piece = createLedPodHeadlinePiece(context, baseStudioConfig, 'part-hl-1-podhead')
+		expect(piece.lifespan).toBe(PieceLifespan.OutOnSegmentEnd)
+		expect(piece.enable).toEqual({ start: 0 })
 		expect(piece.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGLedPodHeadline)
 		expect(piece.content.timelineObjects?.[0]?.content).toMatchObject({
 			file: LED_POD_HEADLINE_FILE,
 			loop: true,
+			transitions: {
+				outTransition: {
+					type: TSR.Transition.MIX,
+					duration: LED_POD_HEADLINE_FADE_OUT_MS,
+				},
+			},
 		})
 		// Package Manager needs the real PNG path (extensionless → toPackageManagerPath would append .mov).
 		expect(piece.expectedPackages?.[0]?.content).toMatchObject({
@@ -113,14 +117,33 @@ describe('LED pod headline', () => {
 		})
 	})
 
-	it('re-asserts LED pod EMPTY on SJV Takes so baseline PNG cannot flash', () => {
+	it('generates the smoke rundown pod piece on every headline Take', () => {
+		const generated = generateSmokeSegment('seg-headlines')
+		for (const partExternalId of [
+			'part-headlines-1-headline1',
+			'part-headlines-2-headline2',
+			'part-headlines-3-headline3',
+		]) {
+			const part = generated.parts.find((candidate) => candidate.part.externalId === partExternalId)
+			const pod = part?.pieces.find((piece) => piece.sourceLayerId === (SourceLayer.LedPodHeadline as string))
+			expect(pod, `${partExternalId} missing pod-headline`).toBeDefined()
+			expect(pod?.externalId).toBe(`${partExternalId}-podhead`)
+			expect(pod?.lifespan).toBe(PieceLifespan.OutOnSegmentEnd)
+		}
+	})
+
+	it('emits no pod automation when no editorial pod-headline piece is present', () => {
 		const exportData = loadSmokeRundownExport()
-		const ingest = smokeExportToIngestSegment(exportData, 'seg-sjv')
-		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
-		const sjvSyn = generated.parts.find((part) => part.part.externalId === 'part-sjv-2-huliak')
-		expect(sjvSyn).toBeDefined()
-		expect(sjvSyn?.pieces.some((piece) => piece.externalId?.endsWith('_led_pod_headline_clear'))).toBe(true)
-		expect(sjvSyn?.pieces.some((piece) => piece.externalId?.endsWith('_led_pod_headline'))).toBe(false)
+		exportData.pieces = exportData.pieces.filter((piece) => piece.pieceType !== 'pod-headline')
+		for (const segmentId of ['seg-headlines', 'seg-sjv']) {
+			const ingest = smokeExportToIngestSegment(exportData, segmentId)
+			const intermediate = convertIngestData(mockIngestContext, ingest)
+			const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
+			expect(
+				generated.parts.some((part) =>
+					part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.LedPodHeadline as string))
+				)
+			).toBe(false)
+		}
 	})
 })

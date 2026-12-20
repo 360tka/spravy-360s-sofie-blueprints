@@ -9,12 +9,6 @@ export interface StudioConfig {
 	visionMixer: VisionMixerConfig
 	audioMixer: AudioMixerConfig
 	casparcg: CasparCGConfig
-	atemSources: {
-		[k: string]: InputConfig
-	}
-	atemOutputs: {
-		[k: string]: OutputConfig
-	}
 	vmixSources: {
 		[k: string]: VmixInputConfig
 	}
@@ -26,6 +20,7 @@ export interface StudioConfig {
 	previewRenderer: string
 	casparcgLatency: number
 	wipePlayoutLatencyMs?: number
+	rehearsalCalibration?: RehearsalCalibrationConfig
 	casparcgMediaFolder: string
 	ingestMediaFolder: string
 	httpProxyBaseUrl: string
@@ -80,34 +75,27 @@ export interface CasparCGConfig {
 	hypercomposed?: HypercomposedChannels
 }
 /**
- * LED, PGM route bus, and BG look CasparCG channels for hypercomposed playout
+ * LED, clean-GFX (PGM) and BG look CasparCG channels (optional settings bag; defaults apply)
  */
 export interface HypercomposedChannels {
-	ledChannel: number
-	pgmChannel: number
+	ledChannel?: number
+	pgmChannel?: number
 	bgChannelA?: number
 	bgChannelB?: number
-	camIngestChannel?: number
 	lookPrerollMs?: number
-	pgmCameraProducer?: string
-	pgmCameraVideoFilter?: string
 	debugChannelLabels?: boolean
-}
-/**
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "".
- */
-export interface InputConfig {
-	input: number
-	type: SourceType
-}
-/**
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "".
- */
-export interface OutputConfig {
-	output: number
-	source: number
+	/**
+	 * Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.
+	 */
+	camIngestChannel?: number
+	/**
+	 * Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.
+	 */
+	pgmCameraProducer?: string
+	/**
+	 * Deprecated: ignored since the legacy Caspar-switched mode was removed. Still accepted so existing studio configs validate.
+	 */
+	pgmCameraVideoFilter?: string
 }
 /**
  * This interface was referenced by `undefined`'s JSON-Schema definition
@@ -150,14 +138,21 @@ export interface VmixProgramConfig {
 export interface AudioLevelsConfig {
 	headlineSfxVolume?: number
 	countupVolume?: number
-	wipeSfxVolume?: number
+}
+/**
+ * Rehearsal-only calibration frames (optional; defaults apply)
+ */
+export interface RehearsalCalibrationConfig {
+	enabled?: boolean
+	ledTestFrameFile?: string
+	lookFrameFile?: string
+	cameraOnLookB?: boolean
 }
 
 /**
  * Vision mixer type
  */
 export enum VisionMixerDevice {
-	Atem = 'Atem',
 	VMix = 'Vmix',
 }
 export enum SourceType {

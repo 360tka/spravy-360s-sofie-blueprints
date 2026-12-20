@@ -1,78 +1,9 @@
 import { TSR } from '@sofie-automation/blueprints-integration'
 
-import { assertUnreachable, literal } from '../../../common/util.js'
+import { literal } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
-import { StudioConfig, VisionMixerDevice } from '../../studio/helpers/config.js'
-import { AtemLayers, VMixLayers } from '../../studio/layers.js'
-
-export function createAtemInputTimelineObjects(
-	input: number,
-	start = 0,
-	transitionDuration = 40,
-	transitionProps?: Omit<TSR.TimelineContentAtemME['me'], 'programInput' | 'previewInput'>
-): TimelineBlueprintExt<TSR.TimelineContentAtemME>[] {
-	return [
-		literal<TimelineBlueprintExt<TSR.TimelineContentAtemME>>({
-			id: '',
-			enable: { start: start },
-			layer: AtemLayers.AtemMeProgram,
-			content: {
-				deviceType: TSR.DeviceType.ATEM,
-				type: TSR.TimelineContentTypeAtem.ME,
-
-				me: {
-					programInput: input,
-				},
-			},
-			keyframes: [
-				{
-					id: '',
-					enable: {
-						start: 0,
-						duration: transitionDuration, // only used to do the transition
-					},
-					content: {
-						me: {
-							input: input,
-							transition: TSR.AtemTransitionStyle.CUT,
-							...(transitionProps || {}),
-						},
-					},
-				},
-			],
-			priority: 1,
-		}),
-		// Add object for preview
-		literal<TimelineBlueprintExt<TSR.TimelineContentAtemME>>({
-			id: '',
-			enable: { start: start },
-			layer: AtemLayers.AtemMePreview,
-			content: {
-				deviceType: TSR.DeviceType.ATEM,
-				type: TSR.TimelineContentTypeAtem.ME,
-
-				me: {
-					previewInput: 0,
-				},
-			},
-			keyframes: [
-				{
-					id: '',
-					enable: {
-						start: transitionDuration + 40, // after the transition keyframe
-					},
-					content: {
-						me: {
-							previewInput: input,
-						},
-					},
-					preserveForLookahead: true,
-				},
-			],
-			priority: 1,
-		}),
-	]
-}
+import { StudioConfig } from '../../studio/helpers/config.js'
+import { VMixLayers } from '../../studio/layers.js'
 
 export function createVMixTimelineObjects(
 	input: number,
@@ -123,26 +54,6 @@ export function createVMixTimelineObjects(
 	]
 }
 
-export function createVisionMixerObjects(
-	config: StudioConfig,
-	input: number,
-	start = 0,
-	transitionDuration = 40,
-	transitionProps?: {
-		atemTransitionProps?: Omit<TSR.TimelineContentAtemME['me'], 'programInput' | 'previewInput'>
-		vmixTransitionProps?: TSR.VMixTransition
-	}
-): TimelineBlueprintExt<TSR.TimelineContentVMixAny | TSR.TimelineContentAtemAny>[] {
-	if (config.visionMixer.type === VisionMixerDevice.Atem) {
-		return createAtemInputTimelineObjects(input, start, transitionDuration, transitionProps?.atemTransitionProps)
-	} else if (config.visionMixer.type === VisionMixerDevice.VMix) {
-		return createVMixTimelineObjects(input, start, transitionDuration, transitionProps?.vmixTransitionProps)
-	} else {
-		assertUnreachable(config.visionMixer.type)
-		return []
-	}
-}
-
 /** vMix stinger slot per wipe file — slots are loaded with the matching wipe in vMix. */
 const VMIX_STINGER_BY_WIPE: ReadonlyArray<{ match: RegExp; stinger: TSR.VMixTransitionType }> = [
 	{ match: /wipe_sjv/i, stinger: TSR.VMixTransitionType.Stinger2 },
@@ -150,9 +61,11 @@ const VMIX_STINGER_BY_WIPE: ReadonlyArray<{ match: RegExp; stinger: TSR.VMixTran
 	{ match: /wipe_pocasie/i, stinger: TSR.VMixTransitionType.Stinger4 },
 ]
 
-/** True when vMix (not Caspar PGM) switches the hypercomposed look program. */
-export function usesVmixProgram(config: StudioConfig): boolean {
-	return config.visionMixer.type === VisionMixerDevice.VMix && Boolean(config.casparcg.hypercomposed)
+/** True when a nonempty wipe file maps to a Stinger slot on purpose (plain `wipe` or a themed wipe_*). */
+export function isKnownWipeFile(wipeFile: string | undefined): boolean {
+	const name = (wipeFile ?? '').trim()
+	if (!name) return true
+	return VMIX_STINGER_BY_WIPE.some(({ match }) => match.test(name)) || /(^|[\\/])wipe(\.\w+)?$/i.test(name)
 }
 
 /** vMix input index of the composite look input for the slot (A or B). */

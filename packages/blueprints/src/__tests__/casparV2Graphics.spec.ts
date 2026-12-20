@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest'
 
-import { PieceLifespan, TimelineObjClassesCore, TSR } from '@sofie-automation/blueprints-integration'
+import { PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { resolveWipeAirCutMs, WIPE_CUT_POINT_MS, WIPE_FRAME_MS } from '../base/showstyle/helpers/clips.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
-import { LOOK_B_LAYERS, SAME_SLOT_WIPE_AIR_CUT_LEAD_MS } from '../base/showstyle/helpers/pgmLook.js'
+import {
+	LOOK_B_LAYERS,
+	LOOK_HARD_CUT_KEEPALIVE_MS,
+	SAME_SLOT_WIPE_AIR_CUT_LEAD_MS,
+} from '../base/showstyle/helpers/pgmLook.js'
+import { VMIX_STINGER_PREVIEW_LEAD_MS, vmixOutgoingOffAirMs } from '../base/showstyle/helpers/visionMixer.js'
 import { generateGfxPart } from '../base/showstyle/part-adapters/gfx.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { SourceType, StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
-import { CasparCGLayers } from '../base/studio/layers.js'
+import { CasparCGLayers, VMixLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { GraphicObjectAttributes, ObjectType } from '../common/definitions/objects.js'
 import {
@@ -28,17 +32,17 @@ const POCASIE_WIPE_AIR_CUT_MS = resolveWipeAirCutMs({ cutPoint: WIPE_CUT_POINT_M
 const POCASIE_WIPE_END_MS = 2000
 const POCASIE_SAME_SLOT_LOOK_CUT_MS = POCASIE_WIPE_AIR_CUT_MS - SAME_SLOT_WIPE_AIR_CUT_LEAD_MS
 
-const hybridCasparConfig: StudioConfig = {
+const baseStudioConfig: StudioConfig = {
 	previewRenderer: '',
 	casparcgLatency: 50,
 	casparcgMediaFolder: 'c:/casparcg/sofie-demo-media',
 	ingestMediaFolder: 'c:/casparcg/sofie-demo-media',
 	httpProxyBaseUrl: 'http://localhost:8080/package',
 	visionMixer: {
-		type: VisionMixerDevice.Atem,
+		type: VisionMixerDevice.VMix,
 		host: '127.0.0.1',
-		port: 9910,
-		deviceId: 'atem0',
+		port: 8099,
+		deviceId: 'vmix0',
 	},
 	audioMixer: {
 		host: 'localhost',
@@ -53,22 +57,18 @@ const hybridCasparConfig: StudioConfig = {
 			pgmChannel: 2,
 			bgChannelA: 3,
 			bgChannelB: 4,
-			camIngestChannel: 5,
-			pgmCameraProducer: 'dshow://video=OBS Virtual Camera',
 		},
 	},
 	sisyfosSources: {},
-	vmixSources: {},
-	vmixProgram: { cameraInput: 1, lookAInput: 2, lookBInput: 3, cleanGfxInput: 4, bedAInput: 5, bedCInput: 6 },
-	atemOutputs: {},
-	atemSources: {
+	vmixSources: {
 		camera1: { input: 1, type: SourceType.Camera },
 	},
+	vmixProgram: { cameraInput: 1, lookAInput: 2, lookBInput: 3, cleanGfxInput: 4, bedAInput: 5, bedCInput: 6 },
 }
 
 function mockRundownContext() {
 	return {
-		getStudioConfig: () => ({ studio: hybridCasparConfig }),
+		getStudioConfig: () => ({ studio: baseStudioConfig }),
 		getShowStyleConfig: () => ({ dvePresets: {} }),
 		logDebug: () => undefined,
 		logInfo: () => undefined,
@@ -79,7 +79,7 @@ function mockRundownContext() {
 
 describe('casparV2Graphics', () => {
 	it('routes gfx/l3d-tema to PGM lower-third with headline data', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'tema1',
 				objectType: ObjectType.Graphic,
@@ -113,7 +113,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('maps gfx/l3d-tema title-only ingest to headline and omits title', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'tema-title',
 				objectType: ObjectType.Graphic,
@@ -133,7 +133,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('prefers gfx/l3d-tema headline over title when both are set', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'tema-both',
 				objectType: ObjectType.Graphic,
@@ -154,7 +154,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('routes gfx/l3d-mod and gfx/l3d-headline with full attribute payloads', () => {
-		const mod = parseGraphicsFromObjects(hybridCasparConfig, [
+		const mod = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'mod1',
 				objectType: ObjectType.Graphic,
@@ -166,7 +166,7 @@ describe('casparV2Graphics', () => {
 			},
 		]).pieces[0]
 
-		const headline = parseGraphicsFromObjects(hybridCasparConfig, [
+		const headline = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'head1',
 				objectType: ObjectType.Graphic,
@@ -178,7 +178,7 @@ describe('casparV2Graphics', () => {
 			},
 		]).pieces[0]
 
-		const syn = parseGraphicsFromObjects(hybridCasparConfig, [
+		const syn = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'syn1',
 				objectType: ObjectType.Graphic,
@@ -209,7 +209,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('normalizes mixed-case L3D clipNames and maps retired predstavovak to l3d-syn', () => {
-		const piece = parseGraphicsFromObjects(hybridCasparConfig, [
+		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'pred-mixed',
 				objectType: ObjectType.Graphic,
@@ -229,7 +229,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('defaults l3d-sport kicker to ŠPORT when missing', () => {
-		const piece = parseGraphicsFromObjects(hybridCasparConfig, [
+		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'sport1',
 				objectType: ObjectType.Graphic,
@@ -246,7 +246,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('routes gfx/source to PGM lower-third with source field only', () => {
-		const piece = parseGraphicsFromObjects(hybridCasparConfig, [
+		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'src1',
 				objectType: ObjectType.Graphic,
@@ -266,7 +266,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('passes insideIlu to gfx/source when the DoubleBox window toggle is on', () => {
-		const piece = parseGraphicsFromObjects(hybridCasparConfig, [
+		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'src-ilu',
 				objectType: ObjectType.Graphic,
@@ -284,7 +284,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('routes legacy gfx/fullscreen to PGM clip player like weather HTML', () => {
-		const piece = parseGraphicsFromObjects(hybridCasparConfig, [
+		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'fs1',
 				objectType: ObjectType.Graphic,
@@ -307,11 +307,11 @@ describe('casparV2Graphics', () => {
 		const caspar = template?.content as TSR.TimelineContentCCGTemplate
 		expect(caspar?.name).toBe('gfx/fullscreen')
 		expect(caspar?.useStopCommand).toBe(true)
-		expect(piece?.content.timelineObjects?.some((obj) => obj.content.deviceType === TSR.DeviceType.ATEM)).toBe(true)
+		expect(piece?.content.timelineObjects?.some((obj) => obj.content.deviceType === TSR.DeviceType.VMIX)).toBe(true)
 	})
 
 	it('routes mixed-case gfx/l3d-syn to PGM lower-third', () => {
-		const syn = parseGraphicsFromObjects(hybridCasparConfig, [
+		const syn = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'syn-mixed',
 				objectType: ObjectType.Graphic,
@@ -327,7 +327,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('routes whitespace-padded L3D clipNames to PgmLowerThird', () => {
-		const syn = parseGraphicsFromObjects(hybridCasparConfig, [
+		const syn = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'syn-padded',
 				objectType: ObjectType.Graphic,
@@ -345,30 +345,43 @@ describe('casparV2Graphics', () => {
 		expect(caspar?.name).toBe('gfx/l3d-syn')
 	})
 
-	it('routes gfx/logo-bug to logo layer with OutOnRundownEnd lifespan', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
-			{
-				id: 'logo1',
-				objectType: ObjectType.Graphic,
-				clipName: 'gfx/logo-bug',
-				objectTime: 0,
-				duration: 0,
-				isAdlib: false,
-				attributes: {},
-			},
-		])
+	it('turns gfx/logo-bug into the countup reveal piece, never the plain template', () => {
+		const context = new PartContext(mockSegmentContext(), 'part-db-1')
+		const result = parseGraphicsFromObjects(
+			baseStudioConfig,
+			[
+				{
+					id: 'logo1',
+					objectType: ObjectType.Graphic,
+					clipName: 'gfx/logo-bug',
+					objectTime: 0,
+					duration: 0,
+					isAdlib: false,
+					attributes: {},
+				},
+			],
+			context
+		)
 
 		const piece = result.pieces[0]
+		expect(piece?.externalId).toBe('logo1_countup_reveal')
 		expect(piece?.sourceLayerId).toBe(SourceLayer.Logo)
 		expect(piece?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 
 		const caspar = piece?.content.timelineObjects?.[0]
 		expect(caspar?.layer).toBe(CasparCGLayers.CasparCGGraphicsLogo)
-		expect((caspar?.content as TSR.TimelineContentCCGTemplate).name).toBe('gfx/logo-bug')
+		expect((caspar?.content as TSR.TimelineContentCCGTemplate).name).toBe('gfx/logo-counter')
+		expect(
+			result.pieces.some((p) =>
+				(p.content.timelineObjects ?? []).some(
+					(obj) => (obj.content as TSR.TimelineContentCCGTemplate).name === 'gfx/logo-bug'
+				)
+			)
+		).toBe(false)
 	})
 
 	it('keeps gfx/ilu-zaver on LED through Outro (OutOnRundownEnd)', () => {
-		const piece = parseGraphicsFromObjects(hybridCasparConfig, [
+		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'zaver-ilu',
 				objectType: ObjectType.Graphic,
@@ -401,7 +414,7 @@ describe('casparV2Graphics', () => {
 		expect(countup).toBeUndefined()
 	})
 
-	it('plays assets/pod_headline on LED from Activate (baseline)', () => {
+	it('does not play assets/pod_headline from the baseline — it is an editorial pod-headline piece now', () => {
 		const baseline = getBaseline(mockRundownContext())
 		const pod = baseline.timelineObjects?.find(
 			(obj) =>
@@ -410,13 +423,7 @@ describe('casparV2Graphics', () => {
 				'type' in obj.content &&
 				obj.content.type === TSR.TimelineContentTypeCasparCg.MEDIA
 		)
-		expect(pod?.enable).toEqual({ while: 1 })
-		expect(pod?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'assets/pod_headline',
-			loop: true,
-		})
+		expect(pod).toBeUndefined()
 	})
 
 	it('does not start gfx/logo-bug HTML in rundown baseline', () => {
@@ -432,105 +439,48 @@ describe('casparV2Graphics', () => {
 		expect(logo).toBeUndefined()
 	})
 
-	it('loops bg_loop on LED + both look channels; dual always-live PGM routes; baselines live CAM on ingest + both looks', () => {
+	it('baseline has no bg_loop (LED or look channels), phase-locks db_loop, and emits no Caspar routes/CAM/wipes', () => {
 		const baseline = getBaseline(mockRundownContext())
-		const ledLoop = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer1)
-		const lookALoop = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGLookBgLoop)
-		const lookBLoop = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGLookBgLoopB)
-		const pgmClip2 = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer2)
-		const routeA = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmRouteA)
-		const routeB = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmRoute)
-		const warmCam = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCamera)
-		const fullLookCams = baseline.timelineObjects?.filter((obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraB)
-		const ingestCam = baseline.timelineObjects?.find((obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraIngest)
+		const timeline = baseline.timelineObjects ?? []
+		const ledLoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer1)
+		const lookALoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGLookBgLoop)
+		const lookBLoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGLookBgLoopB)
+		const pgmClip2 = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer2)
 
 		expect(pgmClip2).toBeUndefined()
-		expect(ledLoop?.enable).toEqual({ while: 1 })
-		expect(ledLoop?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'loops/bg_loop',
-			loop: true,
-		})
-		expect(lookALoop?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'loops/bg_loop',
-			loop: true,
-		})
-		expect(lookBLoop?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'loops/bg_loop',
-			loop: true,
-		})
-		expect(routeA?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://3',
-			mixer: { opacity: 0, volume: 0 },
-		})
-		expect(routeB?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://4',
-			mixer: { opacity: 1, volume: 1 },
-		})
-		expect(warmCam?.enable).toEqual({ while: 1 })
-		expect(warmCam?.content).toMatchObject({
-			file: 'route://5',
-		})
-		expect(fullLookCams).toHaveLength(2)
-		for (const fullLookCam of fullLookCams ?? []) {
-			expect(fullLookCam.content).toMatchObject({
-				deviceType: TSR.DeviceType.CASPARCG,
-				type: TSR.TimelineContentTypeCasparCg.MEDIA,
-				file: 'route://5',
+		// Every on-screen element comes from an editorial piece: no baseline bg_loop anywhere.
+		expect(ledLoop).toBeUndefined()
+		expect(lookALoop).toBeUndefined()
+		expect(lookBLoop).toBeUndefined()
+		// Phase-locked db_loop runs on both slots at opacity 0.
+		for (const layer of [CasparCGLayers.CasparCGPgmDoubleBoxLoop, CasparCGLayers.CasparCGPgmDoubleBoxLoopB]) {
+			expect(timeline.find((obj) => obj.layer === layer)?.content).toMatchObject({
+				file: 'loops/db_loop',
+				loop: true,
+				mixer: { opacity: 0 },
 			})
 		}
-		expect(
-			fullLookCams?.find(
-				(obj) =>
-					!Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownRehearsal}`
-			)?.content
-		).toMatchObject({ mixer: { opacity: 0 } })
-		expect(
-			fullLookCams?.find(
-				(obj) => !Array.isArray(obj.enable) && obj.enable?.while === `.${TimelineObjClassesCore.RundownActive}`
-			)?.content
-		).toMatchObject({ mixer: { opacity: 1 } })
-		expect(ingestCam?.enable).toEqual({ while: 1 })
-		expect(ingestCam?.content).toMatchObject({
-			deviceType: TSR.DeviceType.CASPARCG,
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'dshow://video=OBS Virtual Camera',
-			noStarttime: true,
-		})
-		// Sticky opacity-0 wipe LOADBG on every EffectsPlayer — prevents LOADBG EMPTY eviction.
-		const stickyWipes = (baseline.timelineObjects ?? []).filter(
-			(obj) =>
-				obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer ||
-				obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayerSjv ||
-				obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayerSport ||
-				obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayerPocasie
+		// vMix owns program switching, the camera and the stingers.
+		const caspar = new Set<string>(Object.values<string>(CasparCGLayers))
+		const retiredLayers = new Set([
+			'casparcg_pgm_route_a',
+			'casparcg_pgm_route',
+			'casparcg_pgm_camera_ingest',
+			'casparcg_effects_player_pgm',
+			'casparcg_effects_player_pgm_sjv',
+			'casparcg_effects_player_pgm_sport',
+			'casparcg_effects_player_pgm_pocasie',
+		])
+		for (const retired of retiredLayers) expect(caspar.has(retired)).toBe(false)
+		expect(timeline.some((obj) => retiredLayers.has(String(obj.layer)))).toBe(false)
+		expect(timeline.some((obj) => ((obj.content as { file?: string }).file ?? '').startsWith('route://'))).toBe(
+			false
 		)
-		expect(stickyWipes).toHaveLength(4)
-		for (const wipe of stickyWipes) {
-			expect(wipe.enable).toEqual({ while: 1 })
-			expect(wipe.priority).toBe(0)
-			expect(wipe.content).toMatchObject({
-				deviceType: TSR.DeviceType.CASPARCG,
-				type: TSR.TimelineContentTypeCasparCg.MEDIA,
-				playing: false,
-				// Premul on sticky LOADBG so WithinPart promote stays bare `PLAY 2-20x`.
-				videoFilter: 'premultiply=inplace=1',
-				mixer: expect.objectContaining({ opacity: 0, volume: 0 }),
-			})
-		}
+		expect(timeline.some((obj) => obj.layer === VMixLayers.VMixMeProgram)).toBe(true)
 	})
 
 	it('excludes internal pieceName from Caspar data and templateData', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'tema1',
 				objectType: ObjectType.Graphic,
@@ -556,7 +506,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('maps l3d-odporucanie to gfx/l3d-odporucanie Caspar template on disk', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'odp1',
 				objectType: ObjectType.Graphic,
@@ -578,7 +528,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('plays gfx/pocasie HTML over assets/bg_pocasie on ILU layer (bg_loop stays under on clip layer)', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'wx1',
 				objectType: ObjectType.Graphic,
@@ -654,7 +604,14 @@ describe('casparV2Graphics', () => {
 			(obj) => (obj.content as { file?: string }).file === 'EMPTY'
 		)
 		expect(emptyObjs.length).toBeGreaterThanOrEqual(3)
-		expect(emptyObjs.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmCameraB)).toBe(true)
+		// vMix owns the camera: the look-B camera EMPTY becomes a look-input clear (no layers).
+		expect(
+			(clearPiece?.content.timelineObjects ?? []).some(
+				(obj) =>
+					obj.layer === VMixLayers.VMixLookInputB &&
+					Object.keys((obj.content as TSR.TimelineContentVMixInput).layers ?? {}).length === 0
+			)
+		).toBe(true)
 		const clipEmpty = emptyObjs.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer2B)
 		// EMPTY through full sting so sport cannot flash after wipe CLEAR; bg_loop (prio 3) wins at cut.
 		// Themed wipe_pocasie is shorter than the generic 2500 ms RE default (no frozen last frame).
@@ -679,8 +636,8 @@ describe('casparV2Graphics', () => {
 		expect(
 			timeline.some(
 				(obj) =>
-					obj.layer === CasparCGLayers.CasparCGPgmCameraB &&
-					(obj.content as { file?: string }).file === 'EMPTY'
+					obj.layer === VMixLayers.VMixLookInputB &&
+					Object.keys((obj.content as TSR.TimelineContentVMixInput).layers ?? {}).length === 0
 			)
 		).toBe(true)
 		const weatherL3d = timeline.find(
@@ -703,9 +660,12 @@ describe('casparV2Graphics', () => {
 				obj.layer === CasparCGLayers.CasparCGGraphicsPgmLowerThirdB &&
 				(obj.content as TSR.TimelineContentCCGTemplate).type === TSR.TimelineContentTypeCasparCg.TEMPLATE
 		)
-		// UPDATE lands on the sting's last covered frame (non-vMix path: no
-		// stinger preview lead, so last-frame boundary = duration − one frame).
-		expect(weatherL3dReplay?.enable).toEqual({ start: POCASIE_WIPE_END_MS - WIPE_FRAME_MS })
+		// UPDATE lands on the sting's last covered frame: the vMix stinger fires
+		// VMIX_STINGER_PREVIEW_LEAD_MS after Take, so last-frame boundary =
+		// lead + duration − one frame.
+		expect(weatherL3dReplay?.enable).toEqual({
+			start: VMIX_STINGER_PREVIEW_LEAD_MS + POCASIE_WIPE_END_MS - WIPE_FRAME_MS,
+		})
 		const replayData = (weatherL3dReplay?.content as TSR.TimelineContentCCGTemplate).data as
 			Record<string, unknown> | undefined
 		expect(replayData && Object.keys(replayData).length).toBeGreaterThan(0)
@@ -726,7 +686,13 @@ describe('casparV2Graphics', () => {
 		// Full→Full (e.g. ŠPORT→Počasie): previous look B → same-slot lead on MEDIA only.
 		const partContext = new PartContext(mockSegmentContext(), weatherPart.payload.externalId)
 		const result = generateGfxPart(partContext, weatherPart as never, 'B', 'B')
-		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(POCASIE_SAME_SLOT_LOOK_CUT_MS)
+		// vMix holds the outgoing look until at least the off-air point (stinger cut − feed latency + margin).
+		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(
+			Math.max(
+				POCASIE_SAME_SLOT_LOOK_CUT_MS,
+				vmixOutgoingOffAirMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+			)
+		)
 
 		const timeline = result.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 		const bg = timeline.find(
@@ -749,7 +715,9 @@ describe('casparV2Graphics', () => {
 				obj.layer === LOOK_B_LAYERS.lowerThird &&
 				(obj.content as TSR.TimelineContentCCGTemplate).type === TSR.TimelineContentTypeCasparCg.TEMPLATE
 		)
-		expect(weatherL3dReplay?.enable).toEqual({ start: POCASIE_WIPE_END_MS - WIPE_FRAME_MS })
+		expect(weatherL3dReplay?.enable).toEqual({
+			start: VMIX_STINGER_PREVIEW_LEAD_MS + POCASIE_WIPE_END_MS - WIPE_FRAME_MS,
+		})
 
 		const clearPiece = result.pieces.find((piece) => piece.externalId?.endsWith('_l3d_clear'))
 		const l3dEmpty = (clearPiece?.content.timelineObjects ?? []).find(
@@ -780,15 +748,10 @@ describe('casparV2Graphics', () => {
 		const result = generateGfxPart(partContext, outroPart as never, 'B')
 		expect(result.pieces.some((piece) => piece.name === 'BG music mute (Outro)')).toBe(true)
 		expect(result.pieces.some((piece) => piece.name.startsWith('Outro |'))).toBe(true)
-		expect(
-			result.pieces
-				.flatMap((piece) => piece.content.timelineObjects ?? [])
-				.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
-		).toBe(false)
+		// Outro plays no wipe — no vMix stinger fires.
+		expect(result.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.PgmWipe as string))).toBe(false)
 
-		const claim = createCountupRevealClaim()
-		claim.claim('spravy-v3-smoke')
-		const generated = generateParts(mockSegmentContext(), segment, claim)
+		const generated = generateParts(mockSegmentContext(), segment)
 		const generatedOutro = generated.parts.find((part) => part.part.externalId === outroPart.payload.externalId)
 		expect(generatedOutro?.pieces.some((piece) => piece.name === 'BG music mute (Outro)')).toBe(true)
 		const bgMute = generatedOutro?.pieces.find((piece) => piece.name === 'BG music mute (Outro)')
@@ -801,7 +764,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('decodes legacy cities JSON for gfx/pocasie template data', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'wx-cities',
 				objectType: ObjectType.Graphic,
@@ -829,7 +792,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('falls back from condition to image for gfx/pocasie template data', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'wx-condition',
 				objectType: ObjectType.Graphic,
@@ -854,7 +817,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('passes through flat BA_temp…BB_temp without cities JSON and aliases MM→BB', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'wx-flat',
 				objectType: ObjectType.Graphic,
@@ -886,7 +849,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('maps cities.region MM to BB_temp for gfx/pocasie', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'wx-mm',
 				objectType: ObjectType.Graphic,
@@ -910,7 +873,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('falls back to DEFAULT_POCASIE_CITIES for malformed cities JSON', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'wx-bad-json',
 				objectType: ObjectType.Graphic,
@@ -940,7 +903,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('falls back to DEFAULT_POCASIE_CITIES for empty cities arrays', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'wx-empty',
 				objectType: ObjectType.Graphic,
@@ -967,7 +930,7 @@ describe('casparV2Graphics', () => {
 	})
 
 	it('applies casparcgLatency preroll to headline ILU adlibs', () => {
-		const result = parseGraphicsFromObjects(hybridCasparConfig, [
+		const result = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'ilu-adlib',
 				objectType: ObjectType.Graphic,
@@ -979,7 +942,7 @@ describe('casparV2Graphics', () => {
 			},
 		])
 
-		expect(result.adLibPieces[0]?.prerollDuration).toBe(hybridCasparConfig.casparcgLatency)
+		expect(result.adLibPieces[0]?.prerollDuration).toBe(baseStudioConfig.casparcgLatency)
 	})
 
 	it('maps Rundown Editor v2 piece types to gfx clipNames and template data', () => {
@@ -1166,7 +1129,7 @@ describe('casparV2Graphics', () => {
 		const object = segment.parts[0]?.objects[0]
 		expect(object?.clipName).toBe('gfx/l3d-syn')
 
-		const piece = parseGraphicsFromObjects(hybridCasparConfig, segment.parts[0]?.objects ?? []).pieces[0]
+		const piece = parseGraphicsFromObjects(baseStudioConfig, segment.parts[0]?.objects ?? []).pieces[0]
 		expect(piece?.sourceLayerId).toBe(SourceLayer.PgmLowerThird)
 		expect(piece?.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsPgmLowerThird)
 

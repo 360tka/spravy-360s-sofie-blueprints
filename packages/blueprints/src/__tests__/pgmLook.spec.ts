@@ -15,8 +15,8 @@ import {
 } from '../base/showstyle/definitions/index.js'
 import { beginVmixBedGeneration } from '../base/showstyle/helpers/backgroundMusic.js'
 import { resolveWipeAirCutMs, resolveWipeDurationMs, WIPE_CUT_POINT_MS } from '../base/showstyle/helpers/clips.js'
-import { createCountupRevealClaim } from '../base/showstyle/helpers/countupReveal.js'
 import { LAST_HEADLINE_HOLD_INTO_INTRO_MS } from '../base/showstyle/helpers/graphics.js'
+import { vmixLayerTransformFromFill } from '../base/showstyle/helpers/pgmCamera.js'
 import {
 	armIdleLookPreviewForNext,
 	armLastHeadlineHoldForNext,
@@ -40,11 +40,15 @@ import {
 	LOOK_ILU_HARD_CUT_CLEAR_MS,
 	LOOK_MEDIA_POSTROLL_MS,
 	lookSlotForKind,
-	parseRouteMediaChannel,
 	raiseLookMediaPostrollForCrossSegmentWipe,
 	raiseLookMediaPostrollForNextKeepalive,
 	resetLookSlotGenerationForTests,
 } from '../base/showstyle/helpers/pgmLook.js'
+import {
+	VMIX_HARD_CUT_RESUME_LEAD_MS,
+	VMIX_STINGER_PREVIEW_LEAD_MS,
+	vmixOutgoingOffAirMs,
+} from '../base/showstyle/helpers/visionMixer.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateParts, resolveLookSlotForPart } from '../base/showstyle/part-adapters/index.js'
 import { generateIntroPart } from '../base/showstyle/part-adapters/intro.js'
@@ -52,12 +56,11 @@ import { generateVOPart } from '../base/showstyle/part-adapters/vo.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { PGM_FULLSCREEN_CAMERA_FILL } from '../base/studio/applyConfig/mappings/casparcgLayers.js'
 import { SourceType } from '../base/studio/helpers/config.js'
-import { CasparCGLayers } from '../base/studio/layers.js'
+import { CasparCGLayers, VMixLayers } from '../base/studio/layers.js'
 import { PartContext } from '../common/context.js'
 import { ObjectType, SomeObject } from '../common/definitions/objects.js'
-import { findLivePgmRouteObj, routeSwitchStartMs } from './helpers/pgmRouteTestUtils.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -65,10 +68,6 @@ import {
 } from './helpers/smokeRundownIngest.js'
 
 const WIPE_AIR_CUT_MS = resolveWipeAirCutMs()
-/** Tema wipes in the smoke export set cutPoint 420 (editorial cover cut), shifting the air cut a frame later. */
-const TEMA_WIPE_AIR_CUT_MS = resolveWipeAirCutMs({ cutPoint: 420 }, 2500, 'wipes/wipe')
-/** Themed story wipes share classical cover-centre bias (same Resolve cover window). */
-const THEMED_WIPE_AIR_CUT_MS = resolveWipeAirCutMs({ cutPoint: WIPE_CUT_POINT_MS }, 2500, 'wipes/wipe_sjv')
 /** Leave-weather look/WX-hide cut = air + lag + 2f overlap under cover. */
 const LEAVE_WEATHER_HIDE_MS = WIPE_AIR_CUT_MS + LEAVE_WEATHER_WIPE_AIR_CUT_LAG_MS + LOOK_HARD_CUT_OVERLAP_MS
 
@@ -153,41 +152,45 @@ function createStaleArmedPreviewPiece(): IBlueprintPiece {
 	return placeholder
 }
 
-function pgmRouteChannel(
-	pieces: ReadonlyArray<{
-		content?: {
-			timelineObjects?: ReadonlyArray<{
-				layer?: unknown
-				content?: unknown
-				keyframes?: unknown
-				enable?: unknown
-			}>
-		}
-	}>
-): number | undefined {
-	const routeObj = findLivePgmRouteObj(pieces)
-	const content = routeObj?.content as { channel?: number; file?: string } | undefined
-	if (typeof content?.channel === 'number') return content.channel
-	return parseRouteMediaChannel(content?.file)
+type TimelineObjLike = { layer?: unknown; content?: unknown; keyframes?: unknown; enable?: unknown }
+type PieceLike = { content?: { timelineObjects?: ReadonlyArray<TimelineObjLike> } }
+
+/** The vMix program switch (Cut / stinger) in a flat piece list. */
+function vmixProgramObj(pieces: ReadonlyArray<PieceLike>): TimelineObjLike | undefined {
+	return pieces
+		.flatMap((piece) => piece.content?.timelineObjects ?? [])
+		.find(
+			(obj) =>
+				obj.layer === VMixLayers.VMixMeProgram &&
+				(obj.content as { type?: string } | undefined)?.type === TSR.TimelineContentTypeVMix.PROGRAM
+		)
 }
 
-function pgmRouteFile(
-	pieces: ReadonlyArray<{
-		content?: {
-			timelineObjects?: ReadonlyArray<{
-				layer?: unknown
-				content?: unknown
-				keyframes?: unknown
-				enable?: unknown
-			}>
-		}
-	}>
-): string | undefined {
-	const routeObj = findLivePgmRouteObj(pieces)
-	return (routeObj?.content as { file?: string } | undefined)?.file
+/** Look slot the vMix program switch targets (look input A or B). */
+function pgmProgramSlot(pieces: ReadonlyArray<PieceLike>): 'A' | 'B' | undefined {
+	const input = (vmixProgramObj(pieces)?.content as { input?: unknown } | undefined)?.input
+	if (input === baseStudioConfig.vmixProgram.lookAInput) return 'A'
+	if (input === baseStudioConfig.vmixProgram.lookBInput) return 'B'
+	return undefined
 }
 
-describe('pgmLook look-kind channels + route', () => {
+/** Take-relative ms at which the vMix program switch fires. */
+function programSwitchStartMs(pieces: ReadonlyArray<PieceLike>): number | undefined {
+	const enable = vmixProgramObj(pieces)?.enable as { start?: number } | undefined
+	return enable?.start
+}
+
+/** Live look camera: the INPUT object carrying the camera on layer 1 of a look input. */
+function vmixLookCameraOf(timeline: ReadonlyArray<TimelineObjLike>): TimelineObjLike | undefined {
+	return timeline.find(
+		(obj) =>
+			(obj.layer === VMixLayers.VMixLookInputA || obj.layer === VMixLayers.VMixLookInputB) &&
+			(obj.content as TSR.TimelineContentVMixInput).layers?.[1]?.input ===
+				baseStudioConfig.vmixProgram.cameraInput
+	)
+}
+
+describe('pgmLook look-kind channels + vMix program switch', () => {
 	beforeEach(() => {
 		resetLookSlotGenerationForTests()
 	})
@@ -275,9 +278,9 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(sequence.peek()).toBe('A')
 	})
 
-	it('maps look A to BG 3 and look B to BG 4', () => {
-		expect(getLookCasparChannel(hybridCasparConfig, 'A')).toBe(3)
-		expect(getLookCasparChannel(hybridCasparConfig, 'B')).toBe(4)
+	it('maps look A / look B to the configured BG channels', () => {
+		expect(getLookCasparChannel(baseStudioConfig, 'A')).toBe(baseStudioConfig.casparcg.hypercomposed?.bgChannelA)
+		expect(getLookCasparChannel(baseStudioConfig, 'B')).toBe(baseStudioConfig.casparcg.hypercomposed?.bgChannelB)
 	})
 
 	it('reserves a full default sting of postroll and keeps the 380 ms editorial cut point', () => {
@@ -319,7 +322,7 @@ describe('pgmLook look-kind channels + route', () => {
 				pieces: [],
 			},
 		]
-		raiseLookMediaPostrollForNextKeepalive(parts, hybridCasparConfig)
+		raiseLookMediaPostrollForNextKeepalive(parts, baseStudioConfig)
 		expect(lookClipPiece.postrollDuration).toBeGreaterThanOrEqual(3000)
 	})
 
@@ -362,11 +365,11 @@ describe('pgmLook look-kind channels + route', () => {
 		]
 
 		lookClipPiece.postrollDuration = LOOK_HARD_CUT_POSTROLL_MS
-		raiseLookMediaPostrollForNextKeepalive(makeParts(LOOK_A_LAYERS.clip), hybridCasparConfig)
+		raiseLookMediaPostrollForNextKeepalive(makeParts(LOOK_A_LAYERS.clip), baseStudioConfig)
 		expect(lookClipPiece.postrollDuration).toBeGreaterThanOrEqual(IDLE_LOOK_PREVIEW_REARM_DELAY_MS)
 
 		lookClipPiece.postrollDuration = LOOK_HARD_CUT_POSTROLL_MS
-		raiseLookMediaPostrollForNextKeepalive(makeParts(LOOK_B_LAYERS.clip), hybridCasparConfig)
+		raiseLookMediaPostrollForNextKeepalive(makeParts(LOOK_B_LAYERS.clip), baseStudioConfig)
 		expect(lookClipPiece.postrollDuration).toBe(LOOK_HARD_CUT_POSTROLL_MS)
 	})
 
@@ -395,32 +398,6 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(lookClipPiece.postrollDuration).toBeGreaterThanOrEqual(LOOK_MEDIA_POSTROLL_MS)
 	})
 
-	it('205-overlay wipe expects only the straight-alpha wipe file', () => {
-		const context = mockSegmentContext()
-		const part = { externalId: 'overlay-wiped', title: 'overlay' }
-		const pieces: IBlueprintPiece[] = []
-		const objects = [
-			{
-				id: 'wipe',
-				objectType: ObjectType.Video,
-				clipName: 'wipes/wipe',
-				objectTime: 0,
-				duration: 2500,
-				attributes: { fileName: 'wipes/wipe.mov', playLayer: 'wipe', cutPoint: 380 },
-			},
-		]
-		finalizeHypercomposedPart(context, hybridCasparConfig, part, 'overlay-wiped', objects as never, pieces, 'A')
-		const routePiece = pieces.find((p) => p.sourceLayerId === (SourceLayer.PgmWipe as string))
-		expect(routePiece).toBeDefined()
-		if (!routePiece) return
-		const filePaths = routePiece.expectedPackages
-			?.map((p) => (p.content as { filePath?: string })?.filePath)
-			.filter(Boolean)
-		expect(filePaths).toContain('wipes/wipe.mov')
-		expect(filePaths).not.toContain('wipes/wipe_pm.mov')
-		expect(filePaths).not.toContain('wipes/wipe_mask.mov')
-	})
-
 	it('remaps ad-lib L3Ds onto the active look slot', () => {
 		const context = mockSegmentContext()
 		const part = { externalId: 'adlib-l3d', title: 'adlib' }
@@ -434,7 +411,7 @@ describe('pgmLook look-kind channels + route', () => {
 		] as unknown as IBlueprintAdLibPiece[]
 		finalizeHypercomposedPart(
 			context,
-			hybridCasparConfig,
+			baseStudioConfig,
 			part,
 			'adlib-l3d',
 			[],
@@ -457,7 +434,7 @@ describe('pgmLook look-kind channels + route', () => {
 				},
 			},
 		] as unknown as IBlueprintPiece[]
-		finalizeHypercomposedPart(context, hybridCasparConfig, part, 'inside-ilu-src', [], pieces, 'B')
+		finalizeHypercomposedPart(context, baseStudioConfig, part, 'inside-ilu-src', [], pieces, 'B')
 		expect(pieces[0].content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsInsideIluB)
 	})
 
@@ -465,20 +442,17 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-headlines')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 
 		expect(generated.parts.map((part) => part.part.externalId)).toEqual([
 			'part-headlines-1-headline1',
 			'part-headlines-2-headline2',
 			'part-headlines-3-headline3',
 		])
-		// Baseline peek B → first idle A (ch3); then B (ch4); then A (ch3).
-		expect(pgmRouteChannel(generated.parts[0].pieces)).toBe(3)
-		expect(pgmRouteChannel(generated.parts[1].pieces)).toBe(4)
-		expect(pgmRouteChannel(generated.parts[2].pieces)).toBe(3)
-		expect(pgmRouteFile(generated.parts[0].pieces)).toBe('route://3')
-		expect(pgmRouteFile(generated.parts[1].pieces)).toBe('route://4')
-		expect(pgmRouteFile(generated.parts[2].pieces)).toBe('route://3')
+		// Baseline peek B → first idle A; then B; then A (vMix program switches ping-pong).
+		expect(pgmProgramSlot(generated.parts[0].pieces)).toBe('A')
+		expect(pgmProgramSlot(generated.parts[1].pieces)).toBe('B')
+		expect(pgmProgramSlot(generated.parts[2].pieces)).toBe('A')
 
 		const hl2Timeline = generated.parts[1].pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 		expect(hl2Timeline.some((obj) => obj.layer === LOOK_B_LAYERS.lowerThird)).toBe(true)
@@ -491,7 +465,7 @@ describe('pgmLook look-kind channels + route', () => {
 					(obj.content as TSR.TimelineContentCCGTemplate).type === TSR.TimelineContentTypeCasparCg.TEMPLATE
 			)
 		).toBe(false)
-		expect(hl2Timeline.some((obj) => obj.layer === LOOK_B_LAYERS.camera)).toBe(true)
+		expect(vmixLookCameraOf(hl2Timeline)?.layer).toBe(VMixLayers.VMixLookInputB)
 
 		expect(generated.parts[1].part.inTransition?.previousPartKeepaliveDuration ?? 0).toBe(
 			LOOK_HARD_CUT_KEEPALIVE_MS
@@ -545,22 +519,6 @@ describe('pgmLook look-kind channels + route', () => {
 				(obj) => obj.layer === LOOK_B_LAYERS.ilu && (obj.content as { file?: string }).file === 'EMPTY'
 			)
 		).toBe(true)
-
-		const liveCam = hl2Timeline.find((obj) => obj.layer === LOOK_B_LAYERS.camera)
-		expect(liveCam?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
-			noStarttime: true,
-		})
-		// Idle look must not open DeckLink — only route from ingest (or nothing).
-		expect(
-			hl2Timeline.some(
-				(obj) =>
-					obj.layer === LOOK_A_LAYERS.camera &&
-					((obj.content as { file?: string }).file?.startsWith('dshow://') ||
-						(obj.content as { inputType?: string }).inputType === 'decklink')
-			)
-		).toBe(false)
 	})
 
 	it('headlines carry a dormant hold piece; onSetAsNext arms it only when the next part is the intro', async () => {
@@ -574,13 +532,11 @@ describe('pgmLook look-kind channels + route', () => {
 		const headlines = generateParts(
 			context,
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-headlines')),
-			undefined,
 			lookSlots
 		)
 		const intro = generateParts(
 			context,
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-intro')),
-			undefined,
 			lookSlots
 		)
 
@@ -700,7 +656,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-sjv')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 
 		for (const part of generated.parts) {
 			if (part.part.invalid || part.part.floated) continue
@@ -719,13 +675,11 @@ describe('pgmLook look-kind channels + route', () => {
 		const segA = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-3')),
-			undefined,
 			lookSlots
 		)
 		const segB = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-4')),
-			undefined,
 			lookSlots
 		)
 		const current = segA.parts[segA.parts.length - 1]
@@ -735,7 +689,7 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(current.part.externalId).not.toBe(next.part.externalId)
 
 		const updates: ArmUpdate[] = []
-		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), baseStudioConfig)
 
 		const arm = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 		expect(arm).toBeDefined()
@@ -745,14 +699,8 @@ describe('pgmLook look-kind channels + route', () => {
 		// Every look-media object of the next part is cloned paused + muted at the
 		// preview start — media-identical to the incoming part's own objects, so
 		// the take diffs paused producers: no swap, just RESUME.
-		const lookLayers = [
-			LOOK_A_LAYERS.clip,
-			LOOK_A_LAYERS.ilu,
-			LOOK_A_LAYERS.doubleBoxLoop,
-			LOOK_B_LAYERS.clip,
-			LOOK_B_LAYERS.ilu,
-			LOOK_B_LAYERS.doubleBoxLoop,
-		] as string[]
+		// (The phase-locked db_loop frame is revealed separately, never cloned paused.)
+		const lookLayers = [LOOK_A_LAYERS.clip, LOOK_A_LAYERS.ilu, LOOK_B_LAYERS.clip, LOOK_B_LAYERS.ilu] as string[]
 		const nextMedia = next.pieces
 			.flatMap((piece) => piece.content.timelineObjects ?? [])
 			.filter((obj) => {
@@ -766,9 +714,13 @@ describe('pgmLook look-kind channels + route', () => {
 				)
 			})
 		expect(nextMedia.length).toBeGreaterThan(0)
+		// vMix: the outgoing channel goes off air feed-latency early (+ margin) of the program cut.
 		const expectedStart =
-			Math.max(0, Math.floor(current.part.inTransition?.previousPartKeepaliveDuration ?? 0)) +
-			IDLE_LOOK_PREVIEW_REARM_DELAY_MS
+			vmixOutgoingOffAirMs(
+				baseStudioConfig,
+				(current.part.inTransition?.blockTakeDuration ?? 0) > 0,
+				LOOK_HARD_CUT_KEEPALIVE_MS
+			) + IDLE_LOOK_PREVIEW_REARM_DELAY_MS
 		for (const source of nextMedia) {
 			const clone = objects.find((obj) => obj.layer === source.layer)
 			expect(clone, `preview clone on ${String(source.layer)}`).toBeDefined()
@@ -776,7 +728,7 @@ describe('pgmLook look-kind channels + route', () => {
 			expect(media.file).toBe((source.content as TSR.TimelineContentCCGMedia).file)
 			expect(media.playing).toBe(false)
 			expect(media.mixer?.volume).toBe(0)
-			expect(clone?.priority).toBe(3)
+			expect(clone?.priority).toBe(1)
 			expect(clone?.enable).toEqual({ start: expectedStart })
 		}
 	})
@@ -788,7 +740,7 @@ describe('pgmLook look-kind channels + route', () => {
 		}
 		const next = { part: { externalId: 'part-next' }, pieces: [] as IBlueprintPiece[] }
 		const updates: ArmUpdate[] = []
-		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), baseStudioConfig)
 		// Nothing to clone and nothing to clear — no mutation at all.
 		expect(updates).toEqual([])
 	})
@@ -802,7 +754,7 @@ describe('pgmLook look-kind channels + route', () => {
 		}
 		const next = { part: { externalId: 'part-next' }, pieces: [] as IBlueprintPiece[] }
 		const updates: ArmUpdate[] = []
-		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), baseStudioConfig)
 		const clear = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 		expect(clear).toBeDefined()
 		expect(armObjects(clear)).toEqual([])
@@ -821,7 +773,7 @@ describe('pgmLook look-kind channels + route', () => {
 			invalidReason: { key: 'vMix look-slot repair is incomplete; re-select this part before taking it' },
 		}
 		const updates: ArmUpdate[] = []
-		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), baseStudioConfig)
 		const arm = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 		expect(arm, 'a Take-blocked next must disarm, never arm').toBeDefined()
 		expect(armObjects(arm)).toEqual([])
@@ -842,7 +794,7 @@ describe('pgmLook look-kind channels + route', () => {
 			],
 		}
 		const updates: ArmUpdate[] = []
-		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), baseStudioConfig)
 		const arm = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 		expect(
 			armObjects(arm).some(
@@ -852,7 +804,7 @@ describe('pgmLook look-kind channels + route', () => {
 	})
 
 	it('moves uncovered off-air clears to the delayed preview start', async () => {
-		const offAirMs = LOOK_HARD_CUT_KEEPALIVE_MS
+		const offAirMs = vmixOutgoingOffAirMs(baseStudioConfig, false, LOOK_HARD_CUT_KEEPALIVE_MS)
 		const emptyOnLayer = (layer: CasparCGLayers) => {
 			const obj = fakeLookMediaPiece(layer, 'EMPTY').content.timelineObjects[0]
 			if (!obj) throw new Error('missing fake EMPTY object')
@@ -863,7 +815,21 @@ describe('pgmLook look-kind channels + route', () => {
 			externalId: 'clear-outgoing',
 			sourceLayerId: SourceLayer.PgmLayerClear,
 			content: {
-				timelineObjects: [emptyOnLayer(LOOK_B_LAYERS.clip), emptyOnLayer(LOOK_B_LAYERS.camera)],
+				timelineObjects: [
+					emptyOnLayer(LOOK_B_LAYERS.clip),
+					// vMix: the camera clear is an empty look-input INPUT object.
+					{
+						id: '',
+						enable: { start: offAirMs },
+						layer: VMixLayers.VMixLookInputB,
+						priority: 1,
+						content: {
+							deviceType: TSR.DeviceType.VMIX,
+							type: TSR.TimelineContentTypeVMix.INPUT,
+							layers: {},
+						},
+					},
+				],
 			},
 		}
 		const current = {
@@ -882,13 +848,13 @@ describe('pgmLook look-kind channels + route', () => {
 			pieces: [fakeLookMediaPiece(LOOK_B_LAYERS.clip, 'clips/next')],
 		}
 		const updates: ArmUpdate[] = []
-		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), baseStudioConfig)
 
 		const updatedClear = updates.find((update) => update.id === 'clear-outgoing')
 		expect(updatedClear).toBeDefined()
 		const objects = armObjects(updatedClear)
 		expect(objects.some((obj) => obj.layer === LOOK_B_LAYERS.clip)).toBe(false)
-		expect(objects.find((obj) => obj.layer === LOOK_B_LAYERS.camera)?.enable).toEqual({
+		expect(objects.find((obj) => obj.layer === VMixLayers.VMixLookInputB)?.enable).toEqual({
 			start: offAirMs + IDLE_LOOK_PREVIEW_REARM_DELAY_MS,
 		})
 	})
@@ -906,17 +872,17 @@ describe('pgmLook look-kind channels + route', () => {
 			pieces: [fakeLookMediaPiece(LOOK_A_LAYERS.clip, 'clips/next')],
 		}
 		const updates: ArmUpdate[] = []
-		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), hybridCasparConfig)
+		await armIdleLookPreviewForNext(mockArmContext(current, next, updates), baseStudioConfig)
 		const clear = updates.find((update) => update.id.endsWith('_lookidlepreview'))
 		expect(clear).toBeDefined()
 		expect(armObjects(clear)).toEqual([])
 	})
 
-	it('DoubleBox live CAM plays route://5 on look A (no DeckLink on look B)', () => {
+	it('DoubleBox live camera composes on vMix look input A (look B untouched)', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const doubleBox = generated.parts.find((part) =>
 			part.pieces.some((piece) =>
 				(piece.content.timelineObjects ?? []).some((obj) => obj.layer === LOOK_A_LAYERS.doubleBoxLoop)
@@ -926,19 +892,22 @@ describe('pgmLook look-kind channels + route', () => {
 		if (!doubleBox) return
 
 		const timeline = doubleBox.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
-		const liveCam = timeline.find((obj) => obj.layer === LOOK_A_LAYERS.camera)
+		const liveCam = vmixLookCameraOf(timeline)
+		expect(liveCam?.layer).toBe(VMixLayers.VMixLookInputA)
 		expect(liveCam?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
+			deviceType: TSR.DeviceType.VMIX,
+			type: TSR.TimelineContentTypeVMix.INPUT,
 		})
 		expect(
 			timeline.some(
-				(obj) => obj.layer === LOOK_B_LAYERS.camera && (obj.content as { file?: string }).file === 'EMPTY'
+				(obj) =>
+					obj.layer === VMixLayers.VMixLookInputB &&
+					Object.keys((obj.content as TSR.TimelineContentVMixInput).layers ?? {}).length === 0
 			)
 		).toBe(false)
 	})
 
-	it('hard-cut VO (Full) emits PGM MEDIA route://4 with no STING', () => {
+	it('hard-cut VO (Full) cuts vMix program to look B with no stinger', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const segment = convertIngestData(mockIngestContext, ingest)
@@ -949,15 +918,17 @@ describe('pgmLook look-kind channels + route', () => {
 		const partContext = new PartContext(mockSegmentContext(), synPart.payload.externalId)
 		const result = generateVOPart(partContext, synPart as PartProps<VOProps>, 'B')
 		const routePiece = result.pieces.find((piece) => piece.sourceLayerId === (SourceLayer.PgmRoute as string))
-		const routeObj = findLivePgmRouteObj(result.pieces)
+		const programObj = vmixProgramObj(result.pieces)
 
 		expect(routePiece).toBeDefined()
-		expect(routeObj?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://4',
+		expect(programObj?.content).toMatchObject({
+			deviceType: TSR.DeviceType.VMIX,
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			input: baseStudioConfig.vmixProgram.lookBInput,
+			transition: { effect: TSR.VMixTransitionType.Cut },
 		})
-		expect((routeObj?.content as TSR.TimelineContentCCGMedia).transitions).toBeUndefined()
-		expect(routePiece?.postrollDuration).toBe(LOOK_HARD_CUT_POSTROLL_MS)
+		// No previous look to hold: the Cut fires at Take.
+		expect(programSwitchStartMs(result.pieces)).toBe(0)
 	})
 
 	it('same-slot hard-cut keepalive covers Caspar cold-PLAY latency (no bg_loop seam)', () => {
@@ -1007,13 +978,7 @@ describe('pgmLook look-kind channels + route', () => {
 		if (!dbPart) return
 
 		const partContext = new PartContext(mockSegmentContext(), dbPart.payload.externalId)
-		const result = generateCameraPart(
-			partContext,
-			dbPart as PartProps<CameraProps>,
-			createCountupRevealClaim(),
-			'A',
-			'B'
-		)
+		const result = generateCameraPart(partContext, dbPart as PartProps<CameraProps>, 'A', 'B')
 		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(LOOK_HARD_CUT_KEEPALIVE_MS)
 		const camPiece = result.pieces.find((piece) => piece.sourceLayerId === (SourceLayer.Camera as string))
 		// No look preroll on hard cuts — Sofie toPartDelay would hold Camera/ILU past
@@ -1027,20 +992,20 @@ describe('pgmLook look-kind channels + route', () => {
 			(piece.content.timelineObjects ?? []).some((obj) => obj === iluObj)
 		)
 		expect(iluHost?.prerollDuration ?? 0).toBeLessThan(DEFAULT_LOOK_PREROLL_MS)
-		// Idle look: LOAD from Take (enable 0), hot PLAY before route:// flips.
+		// Idle look: LOAD from Take (enable 0), RESUME early enough that the first frame
+		// crosses the Caspar→vMix feed latency right at the Cut.
 		expect(!Array.isArray(iluObj?.enable) && iluObj?.enable.start).toBe(0)
 		expect((iluObj?.content as TSR.TimelineContentCCGMedia).playing).toBe(false)
 		expect(
 			(iluObj?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === LOOK_HARD_CUT_INCOMING_DELAY_MS &&
+					kf.enable?.start === LOOK_HARD_CUT_KEEPALIVE_MS - VMIX_HARD_CUT_RESUME_LEAD_MS &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
-		const route = findLivePgmRouteObj(result.pieces)
-		// Dual-route opacity swap waits for keepalive so idle LOADBG→PLAY has Caspar latency headroom.
-		expect(routeSwitchStartMs(route ?? {})).toBe(LOOK_HARD_CUT_KEEPALIVE_MS)
+		// The vMix Cut waits for keepalive so the idle LOAD→RESUME has latency headroom.
+		expect(programSwitchStartMs(result.pieces)).toBe(LOOK_HARD_CUT_KEEPALIVE_MS)
 		expect(LOOK_HARD_CUT_KEEPALIVE_MS).toBeGreaterThan(LOOK_HARD_CUT_INCOMING_DELAY_MS)
 		expect(
 			result.pieces
@@ -1050,7 +1015,7 @@ describe('pgmLook look-kind channels + route', () => {
 		).toBe(true)
 	})
 
-	it('hard-cut DoubleBox→Full VO LOADBGs SYN so baseline bg_loop cannot flash on route://4', () => {
+	it('hard-cut DoubleBox→Full VO LOADBGs SYN so the idle look has picture at the vMix Cut', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const segment = convertIngestData(mockIngestContext, ingest)
@@ -1077,15 +1042,14 @@ describe('pgmLook look-kind channels + route', () => {
 			(lookClip?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === LOOK_HARD_CUT_INCOMING_DELAY_MS &&
+					kf.enable?.start === LOOK_HARD_CUT_KEEPALIVE_MS - VMIX_HARD_CUT_RESUME_LEAD_MS &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
-		const route = findLivePgmRouteObj(result.pieces)
-		expect(routeSwitchStartMs(route ?? {})).toBe(LOOK_HARD_CUT_KEEPALIVE_MS)
+		expect(programSwitchStartMs(result.pieces)).toBe(LOOK_HARD_CUT_KEEPALIVE_MS)
 	})
 
-	it('clears Full-look CAM (EMPTY) so SYN on 4-111 is not covered by baseline route://5', () => {
+	it('clears the Full-look camera input so a SYN clip is not covered by the live feed', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const segment = convertIngestData(mockIngestContext, ingest)
@@ -1100,12 +1064,14 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(timeline.some((obj) => obj.layer === LOOK_B_LAYERS.clip)).toBe(true)
 		expect(
 			timeline.some(
-				(obj) => obj.layer === LOOK_B_LAYERS.camera && (obj.content as { file?: string }).file === 'EMPTY'
+				(obj) =>
+					obj.layer === VMixLayers.VMixLookInputB &&
+					Object.keys((obj.content as TSR.TimelineContentVMixInput).layers ?? {}).length === 0
 			)
 		).toBe(true)
 	})
 
-	it('remaps Full clips onto channel-4 mappings and routes PGM from 4', () => {
+	it('remaps Full clips onto look B and cuts vMix program to look B', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const segment = convertIngestData(mockIngestContext, ingest)
@@ -1120,14 +1086,10 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(timeline.some((obj) => obj.layer === LOOK_B_LAYERS.clip)).toBe(true)
 		expect(timeline.some((obj) => obj.layer === LOOK_A_LAYERS.clip)).toBe(false)
 
-		const routeObj = findLivePgmRouteObj(result.pieces)
-		expect(routeObj?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://4',
-		})
+		expect(pgmProgramSlot(result.pieces)).toBe('B')
 	})
 
-	it('wiped DoubleBox → PGM overlay + delayed route://3; wiped SYN (Full) → overlay + delayed route://4', () => {
+	it('wiped DoubleBox → vMix stinger onto look A; wiped SYN (Full) → stinger onto look B', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const synIngest = ingest.parts.find((part) => part.externalId === 'part-tema-1-2-syn-cluster-taraba')
@@ -1143,52 +1105,36 @@ describe('pgmLook look-kind channels + route', () => {
 		}
 
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const dbPart = generated.parts.find((part) => part.part.externalId === 'part-tema-1-1-ilu-fico-tarabu')
 		const synPart = generated.parts.find((part) => part.part.externalId === 'part-tema-1-2-syn-cluster-taraba')
 		expect(dbPart).toBeDefined()
 		expect(synPart).toBeDefined()
 		if (!dbPart || !synPart) return
 
-		expect(pgmRouteChannel(dbPart.pieces)).toBe(3)
-		expect(pgmRouteChannel(synPart.pieces)).toBe(4)
-		expect(pgmRouteFile(dbPart.pieces)).toBe('route://3')
-		expect(pgmRouteFile(synPart.pieces)).toBe('route://4')
+		expect(pgmProgramSlot(dbPart.pieces)).toBe('A')
+		expect(pgmProgramSlot(synPart.pieces)).toBe('B')
 
 		const dbTimeline = dbPart.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 		const synTimeline = synPart.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
 
-		expect(dbTimeline.some((obj) => obj.layer === LOOK_A_LAYERS.camera)).toBe(true)
 		expect(dbTimeline.some((obj) => obj.layer === LOOK_A_LAYERS.lowerThird)).toBe(true)
-		const dbCam = dbTimeline.find((obj) => obj.layer === LOOK_A_LAYERS.camera)
-		expect(dbCam?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
-		})
-		expect(
-			dbTimeline.some(
-				(obj) =>
-					obj.layer === LOOK_B_LAYERS.camera &&
-					((obj.content as { file?: string }).file?.startsWith?.('dshow://') ||
-						(obj.content as { inputType?: string }).inputType === 'decklink')
-			)
-		).toBe(false)
+		const dbCam = vmixLookCameraOf(dbTimeline)
+		expect(dbCam?.layer).toBe(VMixLayers.VMixLookInputA)
 
-		const dbRoute = findLivePgmRouteObj([{ content: { timelineObjects: dbTimeline } }])
-		expect(routeSwitchStartMs(dbRoute ?? {})).toBe(TEMA_WIPE_AIR_CUT_MS)
-		expect(dbRoute?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://3',
+		// vMix fires the stinger VMIX_STINGER_PREVIEW_LEAD_MS after Take; the cut lands inside it.
+		expect(programSwitchStartMs(dbPart.pieces)).toBe(VMIX_STINGER_PREVIEW_LEAD_MS)
+		expect(vmixProgramObj(dbPart.pieces)?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			transition: { effect: TSR.VMixTransitionType.Stinger1 },
 		})
-		expect((dbRoute?.content as TSR.TimelineContentCCGMedia).transitions?.inTransition).toBeUndefined()
-		expect(dbTimeline.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)).toBe(true)
 
 		const synL3d = synTimeline.find(
 			(obj) =>
 				obj.layer === LOOK_B_LAYERS.lowerThird &&
 				(obj.content as TSR.TimelineContentCCGTemplate).type === TSR.TimelineContentTypeCasparCg.TEMPLATE
 		)
-		expect(synL3d, 'SYN L3D must pre-build on Full (ch4), not on DoubleBox').toBeDefined()
+		expect(synL3d, 'SYN L3D must pre-build on Full (look B), not on DoubleBox').toBeDefined()
 		// No SYN content on the DoubleBox slot — only the EMPTY that kills the
 		// previous L3D at the route cut under the wipe cover (same hold as db_loop).
 		expect(
@@ -1197,34 +1143,24 @@ describe('pgmLook look-kind channels + route', () => {
 			)
 		).toBe(true)
 
-		const synRoute = findLivePgmRouteObj([{ content: { timelineObjects: synTimeline } }])
-		expect(routeSwitchStartMs(synRoute ?? {})).toBe(WIPE_AIR_CUT_MS)
-		expect(synRoute?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://4',
+		expect(programSwitchStartMs(synPart.pieces)).toBe(VMIX_STINGER_PREVIEW_LEAD_MS)
+		expect(vmixProgramObj(synPart.pieces)?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			transition: { effect: TSR.VMixTransitionType.Stinger1 },
 		})
-		expect((synRoute?.content as TSR.TimelineContentCCGMedia).transitions?.inTransition).toBeUndefined()
-		expect(synTimeline.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)).toBe(true)
 
-		// DB→Full: ch3 still on PGM until the route cut — hold db_loop until then.
+		// DB→Full: vMix never stops the phase-locked db_loop — no EMPTY on the frame layer.
 		const synClear = synPart.pieces.find((piece) => piece.externalId?.endsWith('_l3d_clear'))
 		const dbLoopEmpty = synClear?.content.timelineObjects?.find(
 			(obj) => obj.layer === LOOK_A_LAYERS.doubleBoxLoop && (obj.content as { file?: string }).file === 'EMPTY'
 		)
-		expect(dbLoopEmpty?.enable).toEqual({ start: WIPE_AIR_CUT_MS })
-		// Previous L3D on the DoubleBox channel dies at the route cut under cover —
-		// not at keepalive end via CG STOP (which animated out under the new L3D).
+		expect(dbLoopEmpty).toBeUndefined()
+		// Previous L3D on the DoubleBox channel dies at the wipe air cut under cover,
+		// not via a CG STOP slide-out.
 		const prevL3dEmpty = synClear?.content.timelineObjects?.find(
 			(obj) => obj.layer === LOOK_A_LAYERS.lowerThird && (obj.content as { file?: string }).file === 'EMPTY'
 		)
 		expect(prevL3dEmpty?.enable).toEqual({ start: WIPE_AIR_CUT_MS })
-	})
-
-	it('parseRouteMediaChannel reads full-channel MEDIA files', () => {
-		expect(parseRouteMediaChannel('route://3')).toBe(3)
-		expect(parseRouteMediaChannel('route://4')).toBe(4)
-		expect(parseRouteMediaChannel('route://3-0')).toBe(3)
-		expect(parseRouteMediaChannel('loops/bg_loop')).toBeUndefined()
 	})
 
 	it('ping-pongs look channels across segments (idle LOADBG every Take)', () => {
@@ -1234,13 +1170,11 @@ describe('pgmLook look-kind channels + route', () => {
 		const tema3 = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-3')),
-			undefined,
 			lookSlots
 		)
 		const tema4 = generateParts(
 			mockSegmentContext(),
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-4')),
-			undefined,
 			lookSlots
 		)
 
@@ -1252,18 +1186,18 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(tema4Db?.part.externalId).toBe('part-tema-4-1-ilu-cifare')
 		if (!tema3Syn || !tema3Db || !tema4Db) return
 
-		const chSyn = pgmRouteChannel(tema3Syn.pieces)
-		const chDb = pgmRouteChannel(tema3Db.pieces)
-		const chTema4 = pgmRouteChannel(tema4Db.pieces)
+		const chSyn = pgmProgramSlot(tema3Syn.pieces)
+		const chDb = pgmProgramSlot(tema3Db.pieces)
+		const chTema4 = pgmProgramSlot(tema4Db.pieces)
 		expect(chSyn).toBeDefined()
 		expect(chDb).toBeDefined()
 		expect(chTema4).toBeDefined()
 		// Consecutive look-bearing Takes always flip physical channel.
 		expect(chSyn).not.toBe(chDb)
 		expect(chDb).not.toBe(chTema4)
-		expect([3, 4]).toContain(chSyn)
-		expect([3, 4]).toContain(chDb)
-		expect([3, 4]).toContain(chTema4)
+		expect(['A', 'B']).toContain(chSyn)
+		expect(['A', 'B']).toContain(chDb)
+		expect(['A', 'B']).toContain(chTema4)
 	})
 
 	it('fullscreen Camera / Remote peeks idle look; next Cam claims opposite', () => {
@@ -1300,16 +1234,16 @@ describe('pgmLook look-kind channels + route', () => {
 			parts: [cameraPart('part-cam-1'), remotePart, cameraPart('part-cam-2')],
 		}
 
-		const generated = generateParts(
-			mockSegmentContext(),
-			segment,
-			createCountupRevealClaim(),
-			createLookSlotSequence()
-		)
-		// Baseline peek B → cam-1 idle A (ch3); Remote peeks A; cam-2 claims idle B (ch4).
-		expect(pgmRouteChannel(generated.parts[0].pieces)).toBe(3)
-		expect(pgmRouteChannel(generated.parts[1].pieces)).toBe(3)
-		expect(pgmRouteChannel(generated.parts[2].pieces)).toBe(4)
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
+		// Baseline peek B → cam-1 idle A (look A); Remote peeks A (claims none); cam-2 claims idle B (look B).
+		expect(pgmProgramSlot(generated.parts[0].pieces)).toBe('A')
+		// Remote cuts vMix program straight to its own input — it claims no look slot.
+		expect(vmixProgramObj(generated.parts[1].pieces)?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			transition: { effect: TSR.VMixTransitionType.Cut },
+		})
+		expect(pgmProgramSlot(generated.parts[1].pieces)).toBeUndefined()
+		expect(pgmProgramSlot(generated.parts[2].pieces)).toBe('B')
 	})
 
 	it('does not add LED bg zoom for Transport near-match segment names', () => {
@@ -1333,16 +1267,11 @@ describe('pgmLook look-kind channels + route', () => {
 			],
 		}
 
-		const generated = generateParts(
-			mockSegmentContext(),
-			segment,
-			createCountupRevealClaim(),
-			createLookSlotSequence()
-		)
+		const generated = generateParts(mockSegmentContext(), segment, createLookSlotSequence())
 		expect(generated.parts[0].pieces.some((piece) => piece.externalId.endsWith('_led_bg_zoom'))).toBe(false)
 	})
 
-	it('Intro holds Full underlay route://4 beneath the PGM overlay', () => {
+	it('Intro holds the vMix camera input under the clean-GFX znelka', () => {
 		const exportData = loadSmokeRundownExport()
 		const segment = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-intro'))
 		const introPart = segment.parts.find((part) => part.type === PartType.Intro)
@@ -1351,8 +1280,12 @@ describe('pgmLook look-kind channels + route', () => {
 
 		const partContext = new PartContext(mockSegmentContext(), introPart.payload.externalId)
 		const result = generateIntroPart(partContext, introPart as PartProps<IntroProps>, 'B')
-		expect(pgmRouteChannel(result.pieces)).toBe(4)
-		expect(pgmRouteFile(result.pieces)).toBe('route://4')
+		// The intro znelka airs on the clean-GFX channel over the camera: vMix program holds the camera input.
+		expect(vmixProgramObj(result.pieces)?.content).toMatchObject({
+			type: TSR.TimelineContentTypeVMix.PROGRAM,
+			input: baseStudioConfig.vmixProgram.cameraInput,
+			transition: { effect: TSR.VMixTransitionType.Cut },
+		})
 		expect(result.pieces.some((piece) => piece.name.startsWith('Intro |'))).toBe(true)
 	})
 
@@ -1360,7 +1293,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-tema-1')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		// Pinned smoke SYN parts are part-tema-1-*-syn-*.
 		const synWithL3d = generated.parts.find(
 			(part) =>
@@ -1392,7 +1325,6 @@ describe('pgmLook look-kind channels + route', () => {
 			const generated = generateParts(
 				mockSegmentContext(),
 				convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segmentId)),
-				undefined,
 				lookSlots
 			)
 			// SYN VOs only — parts without a VO clip have no VO piece to check.
@@ -1436,12 +1368,7 @@ describe('pgmLook look-kind channels + route', () => {
 			'spravy-v3-smoke',
 			exportData.segments.map((segment) => ({ externalId: segment.id, rank: 0, name: segment.name }))
 		)
-		const generated = generateParts(
-			mockSegmentContext(),
-			intermediate,
-			createCountupRevealClaim(),
-			createLookSlotSequence()
-		)
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const zaver = generated.parts.find((part) =>
 			part.pieces.some((piece) =>
 				(piece.content.timelineObjects ?? []).some(
@@ -1462,29 +1389,27 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(isDoubleBoxLook(zaverIngest.rawType, zaverIngest.objects)).toBe(false)
 
 		const timeline = zaver.pieces.flatMap((piece) => piece.content.timelineObjects ?? [])
-		// Fresh sequence: first look-bearing claims idle A → route://3.
-		expect(pgmRouteChannel(zaver.pieces)).toBe(3)
-		expect(pgmRouteFile(zaver.pieces)).toBe('route://3')
+		// Fresh sequence: first look-bearing claims idle A.
+		expect(pgmProgramSlot(zaver.pieces)).toBe('A')
 		const liveDbLoop = (layer: CasparCGLayers) =>
 			timeline.some(
 				(obj) =>
 					obj.layer === layer &&
 					(obj.content as { type?: string; file?: string }).type === TSR.TimelineContentTypeCasparCg.MEDIA &&
 					(obj.content as { file?: string }).file !== 'EMPTY' &&
+					(obj.content as TSR.TimelineContentCCGMedia).mixer?.opacity !== 0 &&
 					String((obj.content as { file?: string }).file || '').length > 0
 			)
-		// No shell: ZAVER is a Full look — db_loop frame stays off on both slots.
+		// No shell: ZAVER is a Full look — db_loop frame stays off (opacity 0 hold only) on both slots.
 		expect(liveDbLoop(LOOK_A_LAYERS.doubleBoxLoop)).toBe(false)
 		expect(liveDbLoop(LOOK_B_LAYERS.doubleBoxLoop)).toBe(false)
-		// Look CAM is fullscreen (route://5) — the look is a plain Full cam.
-		const lookACam = timeline.find(
-			(obj) => obj.layer === LOOK_A_LAYERS.camera && (obj.content as { file?: string }).file !== 'EMPTY'
-		)
+		// Look camera is fullscreen on vMix look input A — the look is a plain Full cam.
+		const lookACam = vmixLookCameraOf(timeline)
+		expect(lookACam?.layer).toBe(VMixLayers.VMixLookInputA)
 		expect(lookACam?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.MEDIA,
-			file: 'route://5',
+			type: TSR.TimelineContentTypeVMix.INPUT,
+			layers: { 1: { ...vmixLayerTransformFromFill(PGM_FULLSCREEN_CAMERA_FILL) } },
 		})
-		expect((lookACam?.content as { mixer?: { fill?: unknown } }).mixer?.fill).toEqual(PGM_FULLSCREEN_CAMERA_FILL)
 		// Avízo is LED-only: no clip on the look ILU layer over the cam.
 		const lookIlu = timeline.find(
 			(obj) =>
@@ -1510,12 +1435,8 @@ describe('pgmLook look-kind channels + route', () => {
 		// Post-weather LED starts at Take — the fullscreen board keeps the wall
 		// off-camera, and landing at the cut left the window ~4f after pull-out.
 		expect(!Array.isArray(ledZaver?.enable) && ledZaver?.enable.start).toBe(0)
-		const wipeOverlay = timeline.find(
-			(obj) =>
-				obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer &&
-				String((obj.content as { file?: string }).file || '').includes('wipe')
-		)
-		expect(!Array.isArray(wipeOverlay?.enable) && wipeOverlay?.enable.start).toBe(0)
+		// vMix stinger fires VMIX_STINGER_PREVIEW_LEAD_MS after Take.
+		expect(programSwitchStartMs(zaver.pieces)).toBe(VMIX_STINGER_PREVIEW_LEAD_MS)
 	})
 
 	it('ad-lib-only gfx/ilu-zaver does not delay other LED ILU on wiped Takes', () => {
@@ -1564,7 +1485,7 @@ describe('pgmLook look-kind channels + route', () => {
 			},
 		]
 		const pieces = [headlineIlu] as never as Parameters<typeof finalizeHypercomposedPart>[5]
-		finalizeHypercomposedPart(context, hybridCasparConfig, part, 'gfx-wiped', objects as never, pieces, 'B')
+		finalizeHypercomposedPart(context, baseStudioConfig, part, 'gfx-wiped', objects as never, pieces, 'B')
 		const led = pieces[0].content.timelineObjects?.[0]
 		// Headline ILU stays at Take — ad-lib zaver must not trigger LED delay.
 		expect(!Array.isArray(led?.enable) && led?.enable.start).toBe(0)
@@ -1619,7 +1540,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const pieces = [zaverIlu] as never as Parameters<typeof finalizeHypercomposedPart>[5]
 		finalizeHypercomposedPart(
 			context,
-			hybridCasparConfig,
+			baseStudioConfig,
 			part,
 			'zaver-wiped',
 			objects as never,
@@ -1684,7 +1605,7 @@ describe('pgmLook look-kind channels + route', () => {
 		// on-air LED clip: identical content at 0 diffs to a TSR no-op.
 		finalizeHypercomposedPart(
 			context,
-			hybridCasparConfig,
+			baseStudioConfig,
 			part,
 			'zaver-wiped',
 			objects as never,
@@ -1750,7 +1671,7 @@ describe('pgmLook look-kind channels + route', () => {
 		// with the picture cut, not at Take 0 mid-wipe.
 		finalizeHypercomposedPart(
 			context,
-			hybridCasparConfig,
+			baseStudioConfig,
 			part,
 			'zaver-wiped',
 			objects as never,
@@ -1770,7 +1691,7 @@ describe('pgmLook look-kind channels + route', () => {
 		['A', LOOK_A_LAYERS],
 		['B', LOOK_B_LAYERS],
 	] as const) {
-		it(`wiped ZAVER after DoubleBox holds other-slot clears + route until cover (no early clear, prev=${previousSlot})`, () => {
+		it(`wiped ZAVER after DoubleBox holds other-slot clears until cover (no early clear, prev=${previousSlot})`, () => {
 			const exportData = loadSmokeRundownExport()
 			const ingest = smokeExportToIngestSegment(exportData, 'seg-outro')
 			const intermediate = convertIngestData(mockIngestContext, ingest)
@@ -1779,10 +1700,10 @@ describe('pgmLook look-kind channels + route', () => {
 				'spravy-v3-smoke',
 				exportData.segments.map((segment) => ({ externalId: segment.id, rank: 0, name: segment.name }))
 			)
-			// Previous look was DoubleBox (ch3 on PGM) — claim the slot before generating ZAVER.
+			// Previous look was DoubleBox — claim the slot before generating ZAVER.
 			const lookSlots = createLookSlotSequence()
 			lookSlots.claim(previousSlot)
-			const generated = generateParts(mockSegmentContext(), intermediate, createCountupRevealClaim(), lookSlots)
+			const generated = generateParts(mockSegmentContext(), intermediate, lookSlots)
 			const zaver = generated.parts.find((part) =>
 				part.pieces.some((piece) =>
 					(piece.content.timelineObjects ?? []).some(
@@ -1798,21 +1719,14 @@ describe('pgmLook look-kind channels + route', () => {
 			expect(zaver.part.inTransition?.previousPartKeepaliveDuration).toBe(LEAVE_WEATHER_HIDE_MS)
 
 			// Leave-weather ZAVER holds the outgoing (other-slot) picture under solid cover:
-			// the PGM route switch and the other-slot clears both land at LEAVE_WEATHER_HIDE_MS,
-			// not the bare air cut — otherwise the outgoing frame is cut a frame before the
-			// wipe fully covers.
-			const routeFlip = (
-				findLivePgmRouteObj(zaver.pieces)?.keyframes?.[0]?.enable as { start?: number } | undefined
-			)?.start
-			expect(routeFlip).toBe(LEAVE_WEATHER_HIDE_MS)
+			// the other-slot clears land at the vMix off-air point (or later, up to
+			// LEAVE_WEATHER_HIDE_MS) — never at the bare air cut, or the outgoing frame is
+			// cleared before the stinger fully covers.
+			const offAirMs = vmixOutgoingOffAirMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+			expect(programSwitchStartMs(zaver.pieces)).toBe(VMIX_STINGER_PREVIEW_LEAD_MS)
 
 			const clearPiece = zaver.pieces.find((piece) => piece.externalId?.endsWith('_l3d_clear'))
-			const otherSlotLayers = [
-				otherLayers.doubleBoxLoop,
-				otherLayers.camera,
-				otherLayers.ilu,
-				otherLayers.lowerThird,
-			]
+			const otherSlotLayers = [otherLayers.ilu, otherLayers.lowerThird]
 			for (const layer of otherSlotLayers) {
 				const empties = (clearPiece?.content.timelineObjects ?? []).filter(
 					(obj) => obj.layer === layer && (obj.content as { file?: string }).file === 'EMPTY'
@@ -1823,18 +1737,13 @@ describe('pgmLook look-kind channels + route', () => {
 					expect(Array.isArray(enable)).toBe(false)
 					if (Array.isArray(enable) || !enable) continue
 					expect(typeof enable.start).toBe('number')
-					expect(enable.start, `no ${layer} EMPTY before cover cut`).toBeGreaterThanOrEqual(WIPE_AIR_CUT_MS)
+					expect(enable.start, `no ${layer} EMPTY before cover cut`).toBeGreaterThanOrEqual(offAirMs)
+					expect(enable.start).toBeLessThanOrEqual(LEAVE_WEATHER_HIDE_MS)
 				}
-				// Held under solid cover with the route — none may still clear at the bare air cut.
+				// Held under solid cover — none may still clear at the bare air cut.
 				expect(empties.some((obj) => !Array.isArray(obj.enable) && obj.enable?.start === WIPE_AIR_CUT_MS)).toBe(
 					false
 				)
-				expect(
-					empties.length > 0 &&
-						empties.every(
-							(obj) => !Array.isArray(obj.enable) && obj.enable?.start === LEAVE_WEATHER_HIDE_MS
-						)
-				).toBe(true)
 			}
 		})
 	}
@@ -1878,7 +1787,9 @@ describe('pgmLook look-kind channels + route', () => {
 
 		const partContext = new PartContext(mockSegmentContext(), synPart.payload.externalId)
 		const result = generateVOPart(partContext, synPart as PartProps<VOProps>, 'B')
-		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(WIPE_AIR_CUT_MS)
+		expect(result.part.inTransition?.previousPartKeepaliveDuration).toBe(
+			vmixOutgoingOffAirMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+		)
 		expect(result.part.autoNext).toBe(false)
 		const l3d = result.pieces
 			.flatMap((piece) => (piece.content.timelineObjects ?? []).map((obj) => ({ piece, obj })))
@@ -1923,14 +1834,14 @@ describe('pgmLook look-kind channels + route', () => {
 					(obj.content as TSR.TimelineContentCCGMedia).file !== 'EMPTY'
 			)
 		expect(lookMedia).toBeDefined()
-		// No previousLookSlot → idle Full channel: LOAD from Take, hot PLAY at air cut.
+		// No previousLookSlot → idle Full channel: LOAD from Take, RESUME at Take (off air until the stinger cut).
 		expect(!Array.isArray(lookMedia?.enable) && lookMedia?.enable.start).toBe(0)
 		expect((lookMedia?.content as TSR.TimelineContentCCGMedia).playing).toBe(false)
 		expect(
 			(lookMedia?.keyframes ?? []).some(
 				(kf) =>
 					!Array.isArray(kf.enable) &&
-					kf.enable?.start === WIPE_AIR_CUT_MS &&
+					kf.enable?.start === 0 &&
 					(kf.content as { playing?: boolean } | undefined)?.playing === true
 			)
 		).toBe(true)
@@ -1948,7 +1859,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-sport')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const sportVo = generated.parts.find((part) =>
 			part.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.VO as string))
 		)
@@ -1973,7 +1884,7 @@ describe('pgmLook look-kind channels + route', () => {
 		const exportData = loadSmokeRundownExport()
 		const ingest = smokeExportToIngestSegment(exportData, 'seg-sport')
 		const intermediate = convertIngestData(mockIngestContext, ingest)
-		const generated = generateParts(mockSegmentContext(), intermediate, undefined, createLookSlotSequence())
+		const generated = generateParts(mockSegmentContext(), intermediate, createLookSlotSequence())
 		const sportFirst = generated.parts.find((part) =>
 			part.pieces.some((piece) => piece.name === 'BG music C' || piece.name === 'BG music C (Šport)')
 		)
@@ -1982,9 +1893,11 @@ describe('pgmLook look-kind channels + route', () => {
 
 		expect(sportFirst.part.autoNext).toBe(false)
 		// Ping-pong idle channel: keepalive at full air cut (not same-slot lead).
-		expect(sportFirst.part.inTransition?.previousPartKeepaliveDuration).toBe(THEMED_WIPE_AIR_CUT_MS)
+		expect(sportFirst.part.inTransition?.previousPartKeepaliveDuration).toBe(
+			vmixOutgoingOffAirMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+		)
 
-		// Full wipe: do not EMPTY the live clip (black blink under wipe). Kill stray db_loop on other slot.
+		// Full wipe: do not EMPTY the live clip (black blink under wipe). db_loop is never EMPTYed on vMix.
 		const clearPiece = sportFirst.pieces.find((piece) => piece.externalId?.endsWith('_l3d_clear'))
 		const lookClipEmpty = clearPiece?.content.timelineObjects?.find(
 			(obj) =>
@@ -1997,8 +1910,8 @@ describe('pgmLook look-kind channels + route', () => {
 				(obj.layer === LOOK_A_LAYERS.doubleBoxLoop || obj.layer === LOOK_B_LAYERS.doubleBoxLoop) &&
 				(obj.content as { file?: string }).file === 'EMPTY'
 		)
-		expect(otherDbEmpty, 'wiped Full must EMPTY other-slot db_loop').toBeDefined()
-		expect(otherDbEmpty?.enable).toEqual({ start: 0 })
+		// vMix never stops the phase-locked db_loop — it stays running at opacity 0.
+		expect(otherDbEmpty, 'vMix must not EMPTY the other-slot db_loop').toBeUndefined()
 
 		const voPiece = sportFirst.pieces.find((piece) => piece.sourceLayerId === (SourceLayer.VO as string))
 		expect(voPiece).toBeDefined()
@@ -2033,61 +1946,57 @@ describe('pgmLook look-kind channels + route', () => {
 		expect(l3dEmpty?.enable).toEqual({ start: 0, duration: Math.max(wipeDurationMs, objectTimeMs) })
 	})
 
-	it('smoke CSV contract: look ping-pong, tema wipe overlay, SJV themed EffectsPlayer', () => {
+	it('smoke CSV contract: look ping-pong, tema wipe on Stinger1, SJV themed wipe on Stinger2', () => {
 		const exportData = loadSmokeRundownExport()
 		const lookSlots = createLookSlotSequence()
-		const countup = createCountupRevealClaim()
-
 		const gen = (segmentId: string) =>
 			generateParts(
 				mockSegmentContext(),
 				convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segmentId)),
-				countup,
 				lookSlots
 			)
 
 		const headlines = gen('seg-headlines')
-		const hlChannels = headlines.parts.map((part) => pgmRouteChannel(part.pieces))
-		expect(hlChannels).toEqual([3, 4, 3])
+		const hlSlots = headlines.parts.map((part) => pgmProgramSlot(part.pieces))
+		expect(hlSlots).toEqual(['A', 'B', 'A'])
+		// vMix look channels carry no Caspar bg_loop piece — the editorial bg-loop airs on the LED only.
 		for (const part of headlines.parts) {
-			expect(part.pieces.some((piece) => piece.externalId.endsWith('_full_bg_loop'))).toBe(true)
+			expect(part.pieces.some((piece) => piece.externalId.endsWith('_full_bg_loop'))).toBe(false)
 		}
 
 		const introSeg = gen('seg-intro')
 		const intro = introSeg.parts.find((part) => part.part.externalId === 'part-intro-1-intro')
 		const privitanie = introSeg.parts.find((part) => part.part.externalId === 'part-intro-2-gabriela-kajt-rov')
 		// After headlines ended on A: Intro claims idle B; Privítanie claims idle A.
-		expect(pgmRouteChannel(intro?.pieces ?? [])).toBe(4)
-		expect(pgmRouteChannel(privitanie?.pieces ?? [])).toBe(3)
-		expect(privitanie?.pieces.some((piece) => piece.externalId.endsWith('_full_bg_loop'))).toBe(true)
+		// (The intro znelka airs over the vMix camera input; its idle-B claim shows as the PREVIEW target.)
+		expect(vmixProgramObj(intro?.pieces ?? [])?.content).toMatchObject({
+			input: baseStudioConfig.vmixProgram.cameraInput,
+		})
+		expect(pgmProgramSlot(privitanie?.pieces ?? [])).toBe('A')
+		expect(privitanie?.pieces.some((piece) => piece.externalId.endsWith('_full_bg_loop'))).toBe(false)
 
 		const tema1 = gen('seg-tema-1')
 		const db = tema1.parts.find((part) => part.part.externalId === 'part-tema-1-1-ilu-fico-tarabu')
 		const syn = tema1.parts.find((part) => part.part.externalId === 'part-tema-1-2-syn-cluster-taraba')
-		const dbCh = pgmRouteChannel(db?.pieces ?? [])
-		const synCh = pgmRouteChannel(syn?.pieces ?? [])
+		const dbCh = pgmProgramSlot(db?.pieces ?? [])
+		const synCh = pgmProgramSlot(syn?.pieces ?? [])
 		expect(dbCh).toBeDefined()
 		expect(synCh).toBeDefined()
 		expect(dbCh).not.toBe(synCh)
-		const dbRoute = findLivePgmRouteObj(db?.pieces ?? [])
-		expect(routeSwitchStartMs(dbRoute ?? {})).toBe(TEMA_WIPE_AIR_CUT_MS)
-		expect((dbRoute?.content as TSR.TimelineContentCCGMedia).transitions?.inTransition).toBeUndefined()
-		expect(
-			(db?.pieces ?? [])
-				.flatMap((piece) => piece.content.timelineObjects ?? [])
-				.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)
-		).toBe(true)
+		expect(programSwitchStartMs(db?.pieces ?? [])).toBe(VMIX_STINGER_PREVIEW_LEAD_MS)
+		expect(vmixProgramObj(db?.pieces ?? [])?.content).toMatchObject({
+			transition: { effect: TSR.VMixTransitionType.Stinger1 },
+		})
 		expect(db?.pieces.some((piece) => piece.externalId === 'part-tema-1-1-ilu-fico-tarabu-ledbg')).toBe(true)
 		expect(syn?.pieces.some((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))).toBe(false)
 
 		const sjv = gen('seg-sjv')
 		const sjvSyn = sjv.parts.find((part) => part.part.externalId === 'part-sjv-1-litva')
-		expect([3, 4]).toContain(pgmRouteChannel(sjvSyn?.pieces ?? []))
-		const sjvTimeline = (sjvSyn?.pieces ?? []).flatMap((piece) => piece.content.timelineObjects ?? [])
-		expect(sjvTimeline.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayerSjv)).toBe(true)
-		expect(sjvTimeline.some((obj) => obj.layer === CasparCGLayers.CasparCGPgmEffectsPlayer)).toBe(false)
-		const sjvRoute = findLivePgmRouteObj(sjvSyn?.pieces ?? [])
-		expect(routeSwitchStartMs(sjvRoute ?? {})).toBe(THEMED_WIPE_AIR_CUT_MS)
-		expect((sjvRoute?.content as TSR.TimelineContentCCGMedia).transitions?.inTransition).toBeUndefined()
+		expect(['A', 'B']).toContain(pgmProgramSlot(sjvSyn?.pieces ?? []))
+		expect(programSwitchStartMs(sjvSyn?.pieces ?? [])).toBe(VMIX_STINGER_PREVIEW_LEAD_MS)
+		// Themed story wipe maps onto its own vMix stinger (wipe_sjv → Stinger2).
+		expect(vmixProgramObj(sjvSyn?.pieces ?? [])?.content).toMatchObject({
+			transition: { effect: TSR.VMixTransitionType.Stinger2 },
+		})
 	})
 })

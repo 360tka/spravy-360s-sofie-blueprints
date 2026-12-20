@@ -11,6 +11,7 @@ import {
 	createIntroBackgroundMusicMutePiece,
 	createVmixMicRampDownTimelineObjects,
 	getVmixActiveBedForGeneration,
+	INTRO_MIC_RESTORE_BEFORE_END_MS,
 	resetVmixBedGenerationForTests,
 } from '../base/showstyle/helpers/backgroundMusic.js'
 import { parseClipVolume } from '../base/showstyle/helpers/clips.js'
@@ -27,6 +28,7 @@ import {
 	LOOK_HARD_CUT_KEEPALIVE_MS,
 } from '../base/showstyle/helpers/pgmLook.js'
 import {
+	createVMixTimelineObjects,
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
 	vmixOutgoingOffAirMs,
@@ -38,7 +40,7 @@ import { getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { getRundown } from '../base/showstyle/rundown/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { applyConfig } from '../base/studio/applyConfig/index.js'
-import { getCasparCGMappings, VMIX_RETIRED_CASPAR_LAYERS } from '../base/studio/applyConfig/mappings/casparcg.js'
+import { getCasparCGMappings } from '../base/studio/applyConfig/mappings/casparcg.js'
 import { BgChannelLayers, PgmChannelLayers } from '../base/studio/applyConfig/mappings/casparcgLayers.js'
 import { getVMixMappings } from '../base/studio/applyConfig/mappings/vmix.js'
 import { TimelineBlueprintExt } from '../base/studio/customTypes.js'
@@ -46,7 +48,7 @@ import { AudioSourceType, StudioConfig, VisionMixerDevice } from '../base/studio
 import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../base/studio/layers.js'
 import { ObjectType, VideoObject } from '../common/definitions/objects.js'
 import {
-	hybridCasparConfig,
+	baseStudioConfig,
 	loadSmokeRundownExport,
 	mockIngestContext,
 	mockSegmentContext,
@@ -61,10 +63,10 @@ const BED_A_INPUT = 6
 const BED_C_INPUT = 7
 
 const vmixStudioConfig: StudioConfig = {
-	...hybridCasparConfig,
+	...baseStudioConfig,
 	visionMixer: { type: VisionMixerDevice.VMix, host: '127.0.0.1', port: 8088, deviceId: 'vmix0' },
 	casparcg: {
-		...hybridCasparConfig.casparcg,
+		...baseStudioConfig.casparcg,
 		hypercomposed: { ledChannel: 1, pgmChannel: 4, bgChannelA: 2, bgChannelB: 3 },
 	},
 	vmixSources: {},
@@ -78,7 +80,18 @@ const vmixStudioConfig: StudioConfig = {
 	},
 }
 
-const RETIRED_LAYERS = new Set<string>(VMIX_RETIRED_CASPAR_LAYERS)
+/** Caspar program-switch / cam-ingest layer ids that no longer exist — nothing may ever emit or map them. */
+const RETIRED_LAYER_IDS = [
+	'casparcg_pgm_route_a',
+	'casparcg_pgm_route',
+	'casparcg_effects_player_pgm',
+	'casparcg_effects_player_pgm_sjv',
+	'casparcg_effects_player_pgm_sport',
+	'casparcg_effects_player_pgm_pocasie',
+	'casparcg_pgm_camera_ingest',
+	'casparcg_debug_label_cam_ingest',
+]
+const RETIRED_LAYERS = new Set<string>(RETIRED_LAYER_IDS)
 const CASPAR_MUSIC_BEDS = new Set<string>([BG_MUSIC_A_FILE, BG_MUSIC_C_FILE])
 
 /** Segment context stub returning the given studio config. */
@@ -99,7 +112,7 @@ function generateSmokeRundown(config: StudioConfig = vmixStudioConfig): Array<{
 	const parts: Array<{ externalId: string; pieces: IBlueprintPiece[] }> = []
 	for (const segId of [...new Set(exportData.parts.map((p) => p.segmentId))]) {
 		const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId))
-		for (const generated of generateParts(ctx, intermediate, undefined, seq).parts) {
+		for (const generated of generateParts(ctx, intermediate, seq).parts) {
 			parts.push({ externalId: generated.part.externalId, pieces: generated.pieces })
 		}
 	}
@@ -133,7 +146,7 @@ function generateAllSmokeParts(config: StudioConfig): Array<{ part: IBlueprintPa
 	const generatedParts: Array<{ part: IBlueprintPart; pieces: IBlueprintPiece[] }> = []
 	for (const segId of [...new Set(exportData.parts.map((p) => p.segmentId))]) {
 		const intermediate = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, segId))
-		generatedParts.push(...generateParts(ctx, intermediate, undefined, seq).parts)
+		generatedParts.push(...generateParts(ctx, intermediate, seq).parts)
 	}
 	return generatedParts
 }
@@ -291,6 +304,26 @@ describe('vMix program switcher (smoke rundown, vMix studio)', () => {
 		]
 		finalizeHypercomposedPart(vmixContext(), vmixStudioConfig, part, 'l3d-only', [], pieces, 'B')
 		expect(programObjects(pieces)[0]?.content.input).toBe(LOOK_B_INPUT)
+	})
+
+	it('keeps the Remote guest input on air for a Take without look media (hypercomposed config absent)', () => {
+		const REMOTE_INPUT = 9
+		const part = { externalId: 'remote-only', title: 'Remote' }
+		const { hypercomposed: _omit, ...casparcgNoHyper } = vmixStudioConfig.casparcg
+		const config = { ...vmixStudioConfig, casparcg: casparcgNoHyper }
+		const pieces: IBlueprintPiece[] = [
+			{
+				enable: { start: 0 },
+				externalId: 'remote-only',
+				name: 'Rem 1',
+				lifespan: PieceLifespan.WithinPart,
+				sourceLayerId: SourceLayer.Remote,
+				outputLayerId: 'pgm',
+				content: { timelineObjects: createVMixTimelineObjects(REMOTE_INPUT) },
+			},
+		]
+		finalizeHypercomposedPart(vmixContext(), config, part, 'remote-only', [], pieces, 'A')
+		expect(programObjects(pieces)[0]?.content.input).toBe(REMOTE_INPUT)
 	})
 
 	/** The wipe piece of a part, if any. */
@@ -480,12 +513,13 @@ describe('vMix studio beds + DoubleBox background (smoke rundown)', () => {
 		expect(bedPieces.every((piece) => piece.lifespan === PieceLifespan.OutOnRundownEnd)).toBe(true)
 	})
 
-	it('carries only the two editorial LED Background switches across the smoke rundown', () => {
+	it('carries only the three editorial LED Background pieces across the smoke rundown', () => {
 		const ledPieces = parts.flatMap(({ pieces }) =>
 			pieces.filter((piece) => piece.sourceLayerId === (SourceLayer.LedBgLoopZoom as string))
 		)
 
 		expect(ledPieces.map((piece) => piece.externalId)).toEqual([
+			'part-headlines-1-headline1-ledbg',
 			'part-tema-1-1-ilu-fico-tarabu-ledbg',
 			'part-outro-1-ilu-av-zo-ledbg',
 		])
@@ -581,7 +615,7 @@ describe('vMix studio baseline + mappings', () => {
 
 	it('keeps only headline L3Ds on clean GFX; other L3Ds ride their look channel', () => {
 		const mappings = getCasparCGMappings({ studio: vmixStudioConfig })
-		for (const layer of VMIX_RETIRED_CASPAR_LAYERS) {
+		for (const layer of RETIRED_LAYER_IDS) {
 			expect(mappings[layer], `layer ${layer}`).toBeUndefined()
 		}
 		expect(mappings[CasparCGLayers.CasparCGGraphicsHeadline]?.options).toMatchObject({
@@ -882,7 +916,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 				objectsOf(next.pieces).some((obj) => {
 					const content = obj.content as TSR.TimelineContentCCGMedia | undefined
 					return (
-						idleLookMediaLayers(slot, true).map(String).includes(String(obj.layer)) &&
+						idleLookMediaLayers(slot).map(String).includes(String(obj.layer)) &&
 						content?.deviceType === TSR.DeviceType.CASPARCG &&
 						content.type === TSR.TimelineContentTypeCasparCg.MEDIA &&
 						!!content.file &&
@@ -892,7 +926,6 @@ describe('vMix feed mode (look feed inputs)', () => {
 			)
 			const liveSlots = liveLookSlotsForPieces(
 				current.pieces.filter((piece) => piece.sourceLayerId !== (SourceLayer.LookIdlePreview as string)),
-				true,
 				{ a: feedConfig.vmixProgram?.lookAInput, b: feedConfig.vmixProgram?.lookBInput }
 			)
 			const armExpected = hasPlaceholder && !!nextMediaSlot && !(nextMediaSlot && liveSlots.has(nextMediaSlot))
@@ -1021,13 +1054,10 @@ describe('vMix feed mode (look feed inputs)', () => {
 		expect(clear?.piece.content?.timelineObjects).toEqual([])
 	})
 
-	it('clip player maps to Caspar layer 120 on vMix studios', () => {
+	it('clip player maps to Caspar layer 120', () => {
 		const vmixMappings = getCasparCGMappings({ studio: feedConfig })
 		expect(vmixMappings[CasparCGLayers.CasparCGClipPlayer2]?.options).toMatchObject({ layer: 120 })
 		expect(vmixMappings[CasparCGLayers.CasparCGClipPlayer2B]?.options).toMatchObject({ layer: 120 })
-		const casparMappings = getCasparCGMappings({ studio: hybridCasparConfig })
-		expect(casparMappings[CasparCGLayers.CasparCGClipPlayer2]?.options).toMatchObject({ layer: 111 })
-		expect(casparMappings[CasparCGLayers.CasparCGClipPlayer2B]?.options).toMatchObject({ layer: 111 })
 	})
 	const isolatedWipePartOnLook = (input: number, preseedSequence = false, config: StudioConfig = feedConfig) => {
 		const exportData = loadSmokeRundownExport()
@@ -1036,7 +1066,7 @@ describe('vMix feed mode (look feed inputs)', () => {
 		const inputLayer = input === LOOK_A_INPUT ? VMixLayers.VMixLookInputA : VMixLayers.VMixLookInputB
 		const sequence = createLookSlotSequence()
 		if (preseedSequence) sequence.claimIdle()
-		return generateParts(vmixContext(config), intermediate, undefined, sequence)
+		return generateParts(vmixContext(config), intermediate, sequence)
 			.parts.map((generated) => ({ externalId: generated.part.externalId, pieces: generated.pieces }))
 			.find(
 				({ pieces }) =>
@@ -2060,7 +2090,7 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 			const ingest = smokeExportToIngestSegment(exportData, segId)
 			ingest.rank = rank
 			const intermediate = convertIngestData(mockIngestContext, ingest)
-			return generateParts(ctx, intermediate, undefined, seq).parts
+			return generateParts(ctx, intermediate, seq).parts
 		}
 		// Šport generated before the lower-ranked headline/story: first-seen
 		// ordering would wrongly resolve C for the story — rank order must give it A.
@@ -2084,7 +2114,6 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		const parts = generateParts(
 			ctx,
 			convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-tema-1')),
-			undefined,
 			seq
 		).parts
 		const bedLayers = new Set<string>([
@@ -2110,10 +2139,10 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		const emptySport = smokeExportToIngestSegment(exportData, 'seg-sport')
 		emptySport.rank = 8
 		emptySport.parts = []
-		generateParts(ctx, convertIngestData(mockIngestContext, emptySport), undefined, seq)
+		generateParts(ctx, convertIngestData(mockIngestContext, emptySport), seq)
 		const weather = smokeExportToIngestSegment(exportData, 'seg-weather')
 		weather.rank = 9
-		generateParts(ctx, convertIngestData(mockIngestContext, weather), undefined, seq)
+		generateParts(ctx, convertIngestData(mockIngestContext, weather), seq)
 		expect(getVmixActiveBedForGeneration('spravy-v3-smoke')).toBeUndefined()
 	})
 
@@ -2142,6 +2171,47 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		expect(getVmixActiveBedForGeneration('spravy-v3-smoke')).toBe('C')
 	})
 
+	it('classifies spreadsheet parts with the spreadsheet parser for bed history', () => {
+		// A rejected Titles part (spreadsheet) must not persist a C-bed declaration.
+		const bedPart = (type: string, clipName: string) => ({
+			externalId: `${type}-${clipName}`,
+			name: type,
+			rank: 0,
+			payload: {
+				type,
+				pieces: [
+					{ objectType: 'graphic', attributes: { template: 'x' } },
+					{ objectType: 'video', attributes: { fileName: 'opener.mp4' } },
+					{ objectType: 'bg-music', clipName, attributes: {} },
+				],
+			},
+			userEditStates: {},
+		})
+		const build = (ingestType: string, partType = 'Titles') =>
+			getRundown(vmixContext(), {
+				externalId: `bed-ss-${ingestType}`,
+				type: ingestType,
+				name: 'ss',
+				payload: {},
+				userEditStates: {},
+				segments: [
+					{
+						externalId: 's1',
+						name: 'Seg',
+						rank: 0,
+						payload: {},
+						parts: [bedPart(partType, 'loops/bg_music_c.wav')],
+						userEditStates: {},
+					},
+				],
+			} as unknown as Parameters<typeof getRundown>[1]).rundown.privateData as {
+				vmixBedSegments: Array<{ declaresBed?: string }>
+			}
+		expect(build('spreadsheet').vmixBedSegments[0].declaresBed).toBeUndefined()
+		// Control: a valid spreadsheet part still declares its bed.
+		expect(build('spreadsheet', 'GFX').vmixBedSegments[0].declaresBed).toBe('C')
+	})
+
 	it('ramps the mod mic down 150ms into Intro mute pieces; micInput 0 disables it', () => {
 		const intro = createIntroBackgroundMusicMutePiece(MIC_CONFIG, 'intro', 3000)
 		const mic = audioOnLayer([intro], VMixLayers.VMixMicAudio)
@@ -2150,6 +2220,13 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		expect(mic[0].enable).toMatchObject({ start: MIC_CONFIG.casparcgLatency + 150 })
 		expect(mic[0].content).toMatchObject({ muted: false, volume: 0, fade: 150, audioBuses: 'M' })
 		expect(createVmixMicRampDownTimelineObjects(vmixStudioConfig, 0, 1)).toEqual([])
+	})
+
+	it('restores the mod mic one second before the intro ends', () => {
+		const intro = createIntroBackgroundMusicMutePiece(MIC_CONFIG, 'intro', 8000)
+		// Piece end hands the layer back to the baseline volume-100 object, so the
+		// mute window must close before the intro cue ends, not at the part boundary.
+		expect(intro.enable).toMatchObject({ start: 0, duration: 8000 - INTRO_MIC_RESTORE_BEFORE_END_MS })
 	})
 
 	it('maps the mic input to a vMix audio channel only when configured', () => {

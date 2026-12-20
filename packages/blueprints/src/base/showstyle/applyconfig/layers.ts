@@ -1,6 +1,5 @@
 export enum SourceLayer {
-	Titles = 'opener',
-	/** Intro / znelka overlay — PGM video clip, not the legacy Titles opener graphic. */
+	/** Intro / znelka overlay — PGM video clip. */
 	PgmIntro = 'pgm_intro',
 	Camera = 'cam',
 	Remote = 'remote',
@@ -45,17 +44,17 @@ export enum SourceLayer {
 	/**
 	 * PGM story-block wipe — EffectsPlayer overlay + delayed MEDIA route cut (DoubleBox + Full)
 	 * with route hard-cut at the wipe cut point.
-	 * Dedicated graphics source layer so wipe never shares Titles/VT with intro and is not
+	 * Dedicated graphics source layer so wipe never shares VT with intro and is not
 	 * pruned against Camera/VT on the exclusive `pgm` group.
 	 */
 	PgmWipe = 'pgm_wipe',
 	/**
-	 * Hidden PGM route bus (look CUT). Wiped Takes use {@link SourceLayer.PgmWipe} for the same
-	 * Caspar route layer so operators still see the wipe label.
+	 * Hidden look-cut marker (look CUT). Wiped Takes use {@link SourceLayer.PgmWipe} for the same
+	 * layer so operators still see the wipe label.
 	 */
 	PgmRoute = 'pgm_route',
 	/**
-	 * Hidden Caspar EMPTY helper (L3D auto-hide, wipe_pocasie ch4 CLEAR, leave-weather ILU).
+	 * Hidden Caspar EMPTY helper (L3D auto-hide, wipe_pocasie look CLEAR, leave-weather ILU).
 	 * Must not use {@link SourceLayer.GFX}: GFX is in exclusiveGroup `pgm` and would prune SYN VO.
 	 * Must not share {@link SourceLayer.PgmLowerThird} with the incoming L3D (same-start prune).
 	 */

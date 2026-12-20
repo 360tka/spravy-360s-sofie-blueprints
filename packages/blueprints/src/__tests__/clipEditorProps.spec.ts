@@ -7,7 +7,6 @@ import {
 	isClassicalWipeFile,
 	parseClipEditorProps,
 	parseClipProps,
-	pgmWipeEffectsLayerForFile,
 	resolveClipPlayback,
 	resolveWipeAirCutMs,
 	resolveWipeCutPointMs,
@@ -21,7 +20,6 @@ import {
 	WIPE_FRAME_MS,
 	WIPE_PLAYOUT_LATENCY_MS,
 } from '../base/showstyle/helpers/clips.js'
-import { CasparCGLayers } from '../base/studio/layers.js'
 import { ObjectType, VideoObject } from '../common/definitions/objects.js'
 
 function makeVideo(overrides: Partial<VideoObject> & { attributes?: VideoObject['attributes'] }): VideoObject {
@@ -227,16 +225,6 @@ describe('applyCrossSlotWipeAirCutBias', () => {
 		expect(applyCrossSlotWipeAirCutBias(780, 2500, false)).toBe(780)
 		expect(applyCrossSlotWipeAirCutBias(780, 2500, true)).toBe(780)
 		expect(applyCrossSlotWipeAirCutBias(2400, 2500, true)).toBe(2400)
-	})
-})
-
-describe('pgmWipeEffectsLayerForFile', () => {
-	it('maps each wipe file to its own EffectsPlayer Sofie layer', () => {
-		expect(pgmWipeEffectsLayerForFile('wipes/wipe')).toBe(CasparCGLayers.CasparCGPgmEffectsPlayer)
-		expect(pgmWipeEffectsLayerForFile('wipes/wipe.mov')).toBe(CasparCGLayers.CasparCGPgmEffectsPlayer)
-		expect(pgmWipeEffectsLayerForFile('wipes/wipe_sjv')).toBe(CasparCGLayers.CasparCGPgmEffectsPlayerSjv)
-		expect(pgmWipeEffectsLayerForFile('wipes/wipe_sport.mov')).toBe(CasparCGLayers.CasparCGPgmEffectsPlayerSport)
-		expect(pgmWipeEffectsLayerForFile('wipes/wipe_pocasie')).toBe(CasparCGLayers.CasparCGPgmEffectsPlayerPocasie)
 	})
 })
 

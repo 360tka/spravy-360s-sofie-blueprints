@@ -4,9 +4,9 @@ import { TSR } from '@sofie-automation/blueprints-integration'
 
 import { createDebugChannelLabelTimeline } from '../base/showstyle/helpers/debugChannelLabels.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
-import { hybridCasparConfig } from './helpers/smokeRundownIngest.js'
+import { baseStudioConfig } from './helpers/smokeRundownIngest.js'
 
-function templateLabels(config = hybridCasparConfig) {
+function templateLabels(config = baseStudioConfig) {
 	return createDebugChannelLabelTimeline(config).map((obj) => {
 		const content = obj.content as TSR.TimelineContentCCGTemplate
 		return {
@@ -18,16 +18,16 @@ function templateLabels(config = hybridCasparConfig) {
 
 describe('createDebugChannelLabelTimeline', () => {
 	it('emits nothing when debugChannelLabels is unset', () => {
-		expect(createDebugChannelLabelTimeline(hybridCasparConfig)).toEqual([])
+		expect(createDebugChannelLabelTimeline(baseStudioConfig)).toEqual([])
 	})
 
-	it('uses default hypercomposed channel numbers in burn-in text', () => {
-		const hypercomposed = hybridCasparConfig.casparcg.hypercomposed ?? { ledChannel: 1, pgmChannel: 2 }
+	it('uses the configured hypercomposed channel numbers in burn-in text', () => {
+		const hypercomposed = baseStudioConfig.casparcg.hypercomposed
 		expect(
 			templateLabels({
-				...hybridCasparConfig,
+				...baseStudioConfig,
 				casparcg: {
-					...hybridCasparConfig.casparcg,
+					...baseStudioConfig.casparcg,
 					hypercomposed: {
 						...hypercomposed,
 						debugChannelLabels: true,
@@ -36,25 +36,23 @@ describe('createDebugChannelLabelTimeline', () => {
 			})
 		).toEqual([
 			{ layer: CasparCGLayers.CasparCGDebugLabelLed, label: '1. LED' },
-			{ layer: CasparCGLayers.CasparCGDebugLabelPgm, label: '2. PGM' },
-			{ layer: CasparCGLayers.CasparCGDebugLabelDoubleBox, label: '3. DoubleBox' },
-			{ layer: CasparCGLayers.CasparCGDebugLabelFull, label: '4. Full' },
-			{ layer: CasparCGLayers.CasparCGDebugLabelCamIngest, label: '5. CAM' },
+			{ layer: CasparCGLayers.CasparCGDebugLabelPgm, label: '4. PGM' },
+			{ layer: CasparCGLayers.CasparCGDebugLabelDoubleBox, label: '2. DoubleBox' },
+			{ layer: CasparCGLayers.CasparCGDebugLabelFull, label: '3. Full' },
 		])
 	})
 
 	it('uses remapped CasparCG channels in burn-in text', () => {
 		expect(
 			templateLabels({
-				...hybridCasparConfig,
+				...baseStudioConfig,
 				casparcg: {
-					...hybridCasparConfig.casparcg,
+					...baseStudioConfig.casparcg,
 					hypercomposed: {
 						ledChannel: 4,
 						pgmChannel: 5,
 						bgChannelA: 6,
 						bgChannelB: 7,
-						camIngestChannel: 8,
 						debugChannelLabels: true,
 					},
 				},
@@ -64,7 +62,6 @@ describe('createDebugChannelLabelTimeline', () => {
 			{ layer: CasparCGLayers.CasparCGDebugLabelPgm, label: '5. PGM' },
 			{ layer: CasparCGLayers.CasparCGDebugLabelDoubleBox, label: '6. DoubleBox' },
 			{ layer: CasparCGLayers.CasparCGDebugLabelFull, label: '7. Full' },
-			{ layer: CasparCGLayers.CasparCGDebugLabelCamIngest, label: '8. CAM' },
 		])
 	})
 })

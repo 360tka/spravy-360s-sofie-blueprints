@@ -13,6 +13,7 @@ import { t } from '../../../common/util.js'
 import { AllProps, PartProps, SegmentProps, SegmentType } from '../definitions/index.js'
 import { DEFAULT_BG_LOOP_FILE, isLayeredVideoObject, normalizeLayeredVideoFileName } from '../helpers/clips.js'
 import { DEFAULT_OUTRO_FILE } from '../helpers/graphics.js'
+import { LED_POD_HEADLINE_FILE } from '../helpers/ledPodHeadline.js'
 import { getDemoClipPath } from '../helpers/mediaPackages.js'
 import { createInvalidProps } from '../spreadsheet-parsers/invalid.js'
 import { parseCamera } from './camera.js'
@@ -22,7 +23,6 @@ import { parseGuest } from './guest.js'
 import { parseIntro } from './intro.js'
 import { parseLayeredVideo } from './layeredVideo.js'
 import { parseRemote } from './remote.js'
-import { parseOpener } from './titles.js'
 import { parseVO } from './vo.js'
 import { parseVT } from './vt.js'
 
@@ -115,9 +115,6 @@ export function parseEditorPart(partPayload: EditorIngestPart): PartProps<AllPro
 	if (partType.match(/guest/i)) {
 		return parseGuest(partPayload)
 	}
-	if (partType.match(/titles/i)) {
-		return parseOpener(partPayload)
-	}
 	if (partType.match(/vo/i)) {
 		return parseVO(partPayload)
 	}
@@ -150,9 +147,6 @@ export function normalizeEditorIngestPart(
 	partName: string | undefined,
 	segmentType: SegmentType
 ): void {
-	// Logo + countup: first DoubleBox Take reveals `gfx/logo-counter` (not baseline / not per-part gfx/logo-bug).
-	partPayload.pieces = partPayload.pieces.filter((piece) => piece.objectType.trim().toLowerCase() !== 'logo-bug')
-
 	partPayload.pieces.forEach((piece) => {
 		if ((piece.objectType as ObjectType) === ObjectType.Graphic) {
 			piece.clipName = normalizeGenericGraphicTemplate(piece.attributes.template)
@@ -173,10 +167,12 @@ export function normalizeEditorIngestPart(
 			const hasExplicitFileName =
 				typeof piece.attributes.fileName === 'string' && Boolean(piece.attributes.fileName.trim())
 			const rawFileName =
-				(typeof piece.attributes.fileName === 'string' && piece.attributes.fileName.trim()) ||
-				(playLayer === 'background' ? DEFAULT_BG_LOOP_FILE : '') ||
-				(playLayer === 'wipe' ? DEFAULT_WIPE_FILE : '') ||
-				(playLayer === 'effects' && layeredType === 'outro' ? DEFAULT_OUTRO_FILE : '')
+				playLayer === 'led-pod'
+					? LED_POD_HEADLINE_FILE
+					: (typeof piece.attributes.fileName === 'string' && piece.attributes.fileName.trim()) ||
+						(playLayer === 'background' ? DEFAULT_BG_LOOP_FILE : '') ||
+						(playLayer === 'wipe' ? DEFAULT_WIPE_FILE : '') ||
+						(playLayer === 'effects' && layeredType === 'outro' ? DEFAULT_OUTRO_FILE : '')
 			const fileName = rawFileName ? normalizeLayeredVideoFileName(playLayer, rawFileName) : ''
 
 			piece.objectType = ObjectType.Video
