@@ -53,7 +53,7 @@ script and relies on `GITHUB_ENV`.
 | Test | `yarn test:blueprints` |
 | Build blueprints | `cd packages/blueprints && yarn dist` |
 | Build docs | `yarn build:docs` |
-| Docs dev server | `yarn watch:docs` (port **3030**, base path `/sofie-demo-blueprints/`) |
+| Docs dev server | `yarn watch:docs` (port **3030**, base path `/spravy-360s-sofie-blueprints/`) |
 | Studio recording check | `python3 scripts/check_recording.py --video <obs.mp4> --log <caspar.log>` (needs numpy + ffmpeg) |
 
 CI (`.github/workflows/node.yaml`): PRs run typecheck/lint/test only (no `yarn build` /
@@ -62,7 +62,7 @@ CI (`.github/workflows/node.yaml`): PRs run typecheck/lint/test only (no `yarn b
 
 ### Gotchas
 
-- **Docs base path**: Docusaurus is configured with `baseUrl: /sofie-demo-blueprints/`. The dev server homepage is at `http://localhost:3030/sofie-demo-blueprints/`, not `http://localhost:3030/`.
+- **Docs base path**: Docusaurus is configured with `baseUrl: /spravy-360s-sofie-blueprints/`. The dev server homepage is at `http://localhost:3030/spravy-360s-sofie-blueprints/`, not `http://localhost:3030/`.
 - **Blueprint upload to Sofie**: `yarn watch-sync-local` and `yarn build-sync-local` POST bundles to `http://127.0.0.1:3000`. Sofie Core must be running separately for those commands to succeed.
 - **`yarn dist` runs tests first**: The blueprints `dist` script runs `yarn test` before building bundles.
 - **After a local build, run source tests explicitly**: `yarn test` can also pick up compiled `dist/src` specs and fail on megarepo asset paths. Use `cd packages/blueprints && yarn vitest --run src/__tests__/*.spec.ts` for the source-only suite.

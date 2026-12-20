@@ -7,13 +7,13 @@ const { themes } = require('prism-react-renderer')
 const config = {
 	title: 'Sofie Demo Blueprints Documentation',
 	tagline: 'Learn how Sofie TV Automation Blueprints work.',
-	url: 'https://superflytv.github.io',
-	baseUrl: '/sofie-demo-blueprints/',
+	url: 'https://360tka.github.io',
+	baseUrl: '/spravy-360s-sofie-blueprints/',
 	onBrokenLinks: 'throw',
 	onBrokenMarkdownLinks: 'warn',
 	favicon: 'img/favicon.ico',
-	organizationName: 'superflytv', // Usually your GitHub org/user name.
-	projectName: 'sofie-demo-blueprints', // Usually your repo name.
+	organizationName: '360tka', // Usually your GitHub org/user name.
+	projectName: 'spravy-360s-sofie-blueprints', // Usually your repo name.
 	deploymentBranch: 'gh-pages',
 	trailingSlash: false,
 	i18n: {
