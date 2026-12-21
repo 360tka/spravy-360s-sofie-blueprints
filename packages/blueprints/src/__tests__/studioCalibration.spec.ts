@@ -805,7 +805,7 @@ describe('countup show clock', () => {
 			infinite: { infiniteInstanceIndex: 3, fromPreviousPart: true },
 			piece: { ...makeRevealInstance().piece, privateData },
 		})
-		const runSetAsNext = async (nextSegmentId: string, nextPieces: unknown[]) => {
+		const runSetAsNext = async (nextSegmentId: string, nextPieces: unknown[], blockTakeDuration = 0) => {
 			const inserted: IBlueprintPiece[] = []
 			const context = {
 				manuallySelected: true,
@@ -820,7 +820,7 @@ describe('countup show clock', () => {
 								_id: 'nxt',
 								rehearsal: false,
 								segmentId: nextSegmentId,
-								part: { _id: 'nxt-part', externalId: 'nxt-part' },
+								part: { _id: 'nxt-part', externalId: 'nxt-part', inTransition: { blockTakeDuration } },
 							},
 				getPieceInstances: async (part: 'current' | 'next') => (part === 'next' ? nextPieces : []),
 				updatePieceInstance: async () => ({}),
@@ -841,6 +841,12 @@ describe('countup show clock', () => {
 			expect(inserted).toHaveLength(1)
 			expect(inserted[0].externalId).toBe('nxt-part_countup_reveal')
 			expect(inserted[0].lifespan).toBe(PieceLifespan.OutOnRundownEnd)
+		})
+
+		it('reveals the fresh counter at sting end on wiped parts, at Take on hard cuts', async () => {
+			expect(keyframeStarts((await runSetAsNext('seg-2', [continued()]))[0].content)[0]).toBe(0)
+			const wiped = await runSetAsNext('seg-2', [continued()], 2700)
+			expect(keyframeStarts(wiped[0].content)[0]).toBe(2700)
 		})
 
 		it('never resyncs at part boundaries, over an own copy, or a fixed-schedule counter', async () => {

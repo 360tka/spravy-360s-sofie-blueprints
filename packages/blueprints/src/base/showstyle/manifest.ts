@@ -28,6 +28,7 @@ import { parseConfig, ShowStyleConfig } from './helpers/config.js'
 import {
 	COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX,
 	createCountupRevealPiece,
+	delayCountupRevealToWipeEnd,
 	retimeCountupRevealPieceForShowClock,
 } from './helpers/countupReveal.js'
 import {
@@ -338,7 +339,11 @@ async function resyncCountupAtSegmentStart(
 	// Nothing carried in, or the part already starts its own (authored or resynced) copy.
 	if (!reveals.length || reveals.some((instance) => !instance.infinite?.fromPreviousPart)) return
 	if (reveals.some(isFixedScheduleCountup)) return
-	await context.insertPiece('next', createCountupRevealPiece(context, studioConfig, nextPartInstance.part.externalId))
+	const piece = createCountupRevealPiece(context, studioConfig, nextPartInstance.part.externalId)
+	// Same reveal timing as ingest: wiped parts reveal at sting end (blockTakeDuration), hard cuts at Take.
+	const stingCoverMs = nextPartInstance.part.inTransition?.blockTakeDuration ?? 0
+	if (stingCoverMs > 0) delayCountupRevealToWipeEnd([piece], stingCoverMs, studioConfig)
+	await context.insertPiece('next', piece)
 }
 
 /**
