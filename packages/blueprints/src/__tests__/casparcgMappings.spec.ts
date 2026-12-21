@@ -305,6 +305,11 @@ describe('casparcgMappings', () => {
 		// LED ilu player preloads too: ilu-zaver arms while ZAVER is Next (weather cover).
 		expect(mappings[CasparCGLayers.CasparCGIluPlayer]?.lookahead).toBe(LookaheadMode.PRELOAD)
 		expect(mappings[CasparCGLayers.CasparCGIluPlayer]?.lookaheadMaxSearchDistance).toBe(1)
+		// LED bg_loop + pod: WHEN_CLEAR shows the first headline's pieces before the first Take (no black LED).
+		for (const layer of [CasparCGLayers.CasparCGClipPlayer1, CasparCGLayers.CasparCGLedPodHeadline]) {
+			expect(mappings[layer]?.lookahead).toBe(LookaheadMode.WHEN_CLEAR)
+			expect(mappings[layer]?.lookaheadMaxSearchDistance).toBe(1)
+		}
 		// db_loop is phase-locked from baseline (opacity only) — a LOADBG'd copy must never be promoted.
 		expect(mappings[CasparCGLayers.CasparCGPgmDoubleBoxLoop]?.lookahead).toBe(LookaheadMode.NONE)
 		expect(mappings[CasparCGLayers.CasparCGPgmDoubleBoxLoopB]?.lookahead).toBe(LookaheadMode.NONE)
