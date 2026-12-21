@@ -145,23 +145,29 @@ function countupTickTimelineObjects(
 	)
 }
 
-/** Timeline object for the reveal copy or the pause-hold override. */
-function countupTimelineObject(mode: 'reveal' | 'hold', revealOffsetMs = 0): CountupTemplateTimelineObject {
-	const hidden = mode === 'reveal'
-	const priority = mode === 'hold' ? 4 : 2
+/** Timeline object for the reveal copy: CG ADD hidden, keyframes reveal and send milestones. */
+function countupTimelineObject(revealOffsetMs = 0): CountupTemplateTimelineObject {
 	return literal<CountupTemplateTimelineObject>({
 		id: '',
 		enable: { while: 1 },
 		layer: CasparCGLayers.CasparCGGraphicsLogo,
-		priority,
+		priority: 2,
 		content: countupTemplateContent({
-			hidden,
+			hidden: true,
 			showCounter: false,
 			counterWindowSeconds: COUNTUP_COUNTER_WINDOW_SECONDS,
-			...(mode === 'hold' ? { hold: true } : {}),
 		}),
-		...(mode === 'reveal' ? { keyframes: countupRevealKeyframes(revealOffsetMs) } : {}),
+		keyframes: countupRevealKeyframes(revealOffsetMs),
 	})
+}
+
+/**
+ * `privateData` on a countup copy whose milestones must not be resynced to the
+ * record clock at segment boundaries: a bounded Počítadlo (authored duration)
+ * or a manual-trigger AdLib (counts from its trigger).
+ */
+export interface CountupPiecePrivateData {
+	countupFixedSchedule?: boolean
 }
 
 /**
@@ -173,7 +179,6 @@ function createCountupPiece(
 	context: ICommonContext,
 	config: StudioConfig,
 	partExternalId: string,
-	mode: 'reveal',
 	options?: { startMs?: number; durationMs?: number }
 ): IBlueprintPiece {
 	const name = '360 countup'
@@ -193,8 +198,11 @@ function createCountupPiece(
 		sourceLayerId: SourceLayer.Logo,
 		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.Logo),
 		content: {
-			timelineObjects: [countupTimelineObject(mode, startMs), ...countupTickTimelineObjects(config, startMs)],
+			timelineObjects: [countupTimelineObject(startMs), ...countupTickTimelineObjects(config, startMs)],
 		},
+		...(durationMs !== undefined
+			? { privateData: literal<CountupPiecePrivateData>({ countupFixedSchedule: true }) }
+			: {}),
 		expectedPackages: [
 			createMediaFileExpectedPackage(context, COUNTUP_TICKS_PACKAGE_FILE, [
 				CasparCGLayers.CasparCGAudioTickPgm,
@@ -216,7 +224,7 @@ export function createCountupRevealPiece(
 	partExternalId: string,
 	options?: { startMs?: number; durationMs?: number }
 ): IBlueprintPiece {
-	return createCountupPiece(context, config, partExternalId, 'reveal', options)
+	return createCountupPiece(context, config, partExternalId, options)
 }
 
 /**
@@ -231,7 +239,7 @@ export function createCountupRevealAdLib(
 	partExternalId: string,
 	index: number
 ): IBlueprintAdLibPiece {
-	const piece = createCountupPiece(context, config, partExternalId, 'reveal')
+	const piece = createCountupPiece(context, config, partExternalId)
 	return {
 		externalId: piece.externalId ?? `${partExternalId}${COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX}`,
 		name: piece.name,
@@ -246,6 +254,7 @@ export function createCountupRevealAdLib(
 		},
 		expectedPackages: piece.expectedPackages,
 		prerollDuration: piece.prerollDuration,
+		privateData: literal<CountupPiecePrivateData>({ countupFixedSchedule: true }),
 		_rank: index,
 	}
 }
@@ -421,52 +430,4 @@ export function delayCountupRevealToWipeEnd(pieces: IBlueprintPiece[], wipeEndMs
 			...countupTickTimelineObjects(config, revealAtMs),
 		]
 	}
-}
-
-/** externalId suffix for the hold piece (no `_countup_` substring — it must not look like the reveal copy). */
-export const COUNTUP_HOLD_EXTERNAL_ID_SUFFIX = '_countuphold'
-
-/**
- * Out-of-order navigation hold: a priority-4 copy of the same template carrying
- * `hold: true`. The template hides the counter and ignores later milestone data;
- * because this copy is OutOnRundownEnd, lower-priority sustain updates cannot
- * reanimate it for the rest of the rundown.
- */
-export function createCountupHoldPiece(
-	_context: ICommonContext,
-	partExternalId: string,
-	config: StudioConfig
-): IBlueprintPiece {
-	return literal<IBlueprintPiece>({
-		enable: { start: 0 },
-		externalId: `${partExternalId}${COUNTUP_HOLD_EXTERNAL_ID_SUFFIX}`,
-		name: '360 countup (pause)',
-		lifespan: PieceLifespan.OutOnRundownEnd,
-		sourceLayerId: SourceLayer.CountupHold,
-		outputLayerId: getOutputLayerForSourceLayer(SourceLayer.CountupHold),
-		content: {
-			// Priority-4 EMPTY on the dedicated tick layers: a paused countup must not
-			// tick at later milestones. Safe to hold indefinitely — ticks are the only
-			// media ever PLAYed on these layers, and a hold is rundown-permanent anyway.
-			timelineObjects: [countupTimelineObject('hold'), ...countupTickSuppressObjects()],
-		},
-		prerollDuration: config.casparcgLatency,
-	})
-}
-
-/** Priority-4 EMPTY on both tick layers — suppresses every remaining milestone tick. */
-function countupTickSuppressObjects(): TimelineBlueprintExt<TSR.TimelineContentCCGMedia>[] {
-	return [CasparCGLayers.CasparCGAudioTickPgm, CasparCGLayers.CasparCGAudioTick].map((layer) =>
-		literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
-			id: '',
-			enable: { start: 0 },
-			layer,
-			priority: 4,
-			content: {
-				deviceType: TSR.DeviceType.CASPARCG,
-				type: TSR.TimelineContentTypeCasparCg.MEDIA,
-				file: 'EMPTY',
-			},
-		})
-	)
 }

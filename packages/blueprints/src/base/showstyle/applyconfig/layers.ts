@@ -73,12 +73,6 @@ export enum SourceLayer {
 	 */
 	VmixRecording = 'vmix_recording_source',
 	/**
-	 * Hidden countup hold piece — inserted into nexted parts by `onSetAsNext`/`onTake`
-	 * after out-of-order navigation. Dedicated layer so Core pruning can never drop it
-	 * against the per-part countup sustain/mute pieces on {@link SourceLayer.Logo}.
-	 */
-	CountupHold = 'countup_hold',
-	/**
 	 * Hidden idle-look preview: clones the *next* part's clip/ILU MEDIA into the
 	 * current part as a paused foreground producer on the off-air channel, so the
 	 * vMix input shows a frozen frame instead of `bg_loop` and the Take is a pure
@@ -147,7 +141,6 @@ export function getOutputLayerForSourceLayer(layer: SourceLayer): OutputLayer {
 		case SourceLayer.AudioBed:
 		case SourceLayer.DVE_RETAIN:
 		case SourceLayer.VmixRecording:
-		case SourceLayer.CountupHold:
 		case SourceLayer.LookIdlePreview:
 		case SourceLayer.LookAudioReset:
 		case SourceLayer.BgMusicFx:
