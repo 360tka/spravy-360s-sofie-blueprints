@@ -7,6 +7,7 @@ import {
 
 import { SourceLayer } from '../applyconfig/layers.js'
 import { ActionId } from './actionDefinitions.js'
+import { executeIluDuck } from './iluDuck.js'
 import { ExampleGFXStepActionOptions, executeGraphicNextStep } from './steppedGraphicExample.js'
 
 export async function executeAction(
@@ -41,6 +42,8 @@ export async function executeAction(
 		await executeLastOnSourceLayer(context, SourceLayer.DVE)
 	} else if (actionId === ActionId.GFXStep) {
 		await executeGraphicNextStep(context, triggerMode, actionOptions as ExampleGFXStepActionOptions)
+	} else if (actionId === ActionId.IluDuck) {
+		await executeIluDuck(context, triggerMode)
 	}
 }
 

@@ -7,6 +7,7 @@ import {
 import { literal, t } from '../../../common/util.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { ActionId } from '../executeActions/actionDefinitions.js'
+import { iluDuckAdlibAction } from '../executeActions/iluDuck.js'
 import { exampleGraphicNextStepAdlibAction } from '../executeActions/steppedGraphicExample.js'
 
 export function getGlobalActions(
@@ -37,5 +38,6 @@ export function getGlobalActions(
 			externalId: ingestRundown.externalId,
 		}),
 		exampleGraphicNextStepAdlibAction(ingestRundown),
+		iluDuckAdlibAction(ingestRundown),
 	]
 }
