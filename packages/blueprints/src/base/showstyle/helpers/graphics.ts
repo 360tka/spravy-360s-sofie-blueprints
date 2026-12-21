@@ -410,9 +410,6 @@ function createHeadlineIluMediaTimelineObject(
 			},
 			// Hold last frame when the clip is shorter than the part — never CLEAR to blank.
 			loop: false,
-			// Same as look-channel ILUs (normalizeVmixLookComposeObjects): without it a
-			// re-sent PLAY seeks by time-since-start, past EOF once the clip ended → black.
-			noStarttime: true,
 			...(lengthMs !== undefined ? { length: lengthMs } : {}),
 			mixer: {
 				fill: HEADLINE_ILU_FULLSCREEN_FILL,
