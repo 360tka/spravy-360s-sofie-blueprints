@@ -4,7 +4,7 @@ import { ExpectedPackage, ICommonContext, TSR } from '@sofie-automation/blueprin
 
 import { PartType } from '../base/showstyle/definitions/index.js'
 import { normalizeLayeredVideoFileName, parseLayeredVideosFromObjects } from '../base/showstyle/helpers/clips.js'
-import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
+import { ILU_HOLD_BEFORE_EOF_MS, parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import {
 	CASPARCG_PACKAGE_CONTAINER_ID,
 	getMediaPackagesConfig,
@@ -350,7 +350,7 @@ describe('gfx/headline ILU expectedPackages', () => {
 			file: 'clips/foo',
 			// Hold last frame when the clip is shorter than the part — never CLEAR to blank.
 			loop: false,
-			length: 4321,
+			length: 4321 - ILU_HOLD_BEFORE_EOF_MS,
 			mixer: {
 				fill: { x: 0, y: 0, xScale: 1, yScale: 1 },
 			},

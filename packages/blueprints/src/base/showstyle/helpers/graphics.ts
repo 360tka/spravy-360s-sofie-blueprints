@@ -377,8 +377,16 @@ function positiveDurationMs(value: unknown): number | undefined {
 	return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined
 }
 
+/**
+ * Hold this far before EOF: ILU exports can end on an opaque black frame, and
+ * Caspar's held last frame then covers bg_loop/pod under LED 115.
+ * shortcut: one frame at 25 fps (two at 50p) since the source fps is unknown here; pass fps from RE if a clip ever needs the exact last frame.
+ */
+export const ILU_HOLD_BEFORE_EOF_MS = 40
+
 export function resolveIluMediaLengthMs(object: GraphicObjectBase): number | undefined {
-	return positiveDurationMs(object.attributes.sourceDuration)
+	const sourceMs = positiveDurationMs(object.attributes.sourceDuration)
+	return sourceMs !== undefined && sourceMs > ILU_HOLD_BEFORE_EOF_MS ? sourceMs - ILU_HOLD_BEFORE_EOF_MS : sourceMs
 }
 
 function createHeadlineIluMediaTimelineObject(

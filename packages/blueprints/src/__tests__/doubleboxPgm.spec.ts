@@ -4,7 +4,7 @@ import { IBlueprintPieceType, ICommonContext, PieceLifespan, TSR } from '@sofie-
 
 import { CameraProps, PartProps, PartType } from '../base/showstyle/definitions/index.js'
 import { WIPE_CUT_POINT_MS } from '../base/showstyle/helpers/clips.js'
-import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
+import { ILU_HOLD_BEFORE_EOF_MS, parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import { vmixLayerTransformFromFill } from '../base/showstyle/helpers/pgmCamera.js'
 import {
 	createLookSlotSequence,
@@ -141,7 +141,7 @@ describe('DoubleBox PGM ILU above CAM', () => {
 			file: 'clips/ILU bednar',
 			// Hold last frame when the clip is shorter than the part — never CLEAR to blank.
 			loop: false,
-			length: 6400,
+			length: 6400 - ILU_HOLD_BEFORE_EOF_MS,
 			mixer: {
 				fill: { ...PGM_DOUBLEBOX_ILU_FILL },
 				crop: { ...PGM_DOUBLEBOX_ILU_CROP },
