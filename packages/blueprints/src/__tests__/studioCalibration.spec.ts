@@ -23,7 +23,7 @@ import {
 	LED_TEST_FRAME_FILE,
 } from '../base/showstyle/helpers/studioCalibration.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
-import { getBaseline } from '../base/showstyle/rundown/baseline.js'
+import { bridgeLedPreShowIntoFirstPart, getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { getCasparCGMappings } from '../base/studio/applyConfig/mappings/casparcg.js'
 import { getVMixMappings } from '../base/studio/applyConfig/mappings/vmix.js'
@@ -845,5 +845,38 @@ describe('countup hold on out-of-order navigation', () => {
 		await baseManifest.onSetAsNext?.(preshow.context, state)
 		expect(state.getKey('countupPaused')).toBeUndefined()
 		expect(preshow.inserted).toHaveLength(0)
+	})
+})
+
+describe('LED pre-show bridge into the first part', () => {
+	const preShow = (layer: string) => ({ id: layer, layer, enable: { while: '.before_first_part' }, priority: 0 })
+	const pieceObj = (layer: string) => ({ id: `p_${layer}`, layer, enable: { start: 0 }, pieceInstanceId: 'pi1' })
+	const pieces = [{ _id: 'pi1', partInstanceId: 'first' }]
+
+	it('keeps pre-show LED objects alive during the first part when the part covers the layer', () => {
+		const timeline = [
+			preShow(CasparCGLayers.CasparCGClipPlayer1),
+			preShow(CasparCGLayers.CasparCGLedPodHeadline),
+			pieceObj(CasparCGLayers.CasparCGClipPlayer1),
+		] as never[]
+		bridgeLedPreShowIntoFirstPart(timeline, pieces, 'first', undefined)
+		const enables = (timeline as { enable: unknown }[]).map((o) => o.enable)
+		expect(enables[0]).toEqual({ while: 1 })
+		// No pod piece in the first part → the pod pre-show still ends at the Take.
+		expect(enables[1]).toEqual({ while: '.before_first_part' })
+	})
+
+	it('does nothing before the first Take or after the second', () => {
+		for (const [current, previous] of [
+			[undefined, undefined],
+			['second', 'first'],
+		] as const) {
+			const timeline = [
+				preShow(CasparCGLayers.CasparCGClipPlayer1),
+				pieceObj(CasparCGLayers.CasparCGClipPlayer1),
+			] as never[]
+			bridgeLedPreShowIntoFirstPart(timeline, pieces, current, previous)
+			expect((timeline[0] as { enable: unknown }).enable).toEqual({ while: '.before_first_part' })
+		}
 	})
 })

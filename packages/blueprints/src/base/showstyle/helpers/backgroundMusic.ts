@@ -107,7 +107,8 @@ export function getVmixBedVolume(config: StudioConfig): number {
 function vmixBedPlayObject(
 	bed: VmixBed,
 	enable: TimelineBlueprintExt['enable'],
-	priority: number
+	priority: number,
+	restart: string
 ): TimelineBlueprintExt<TSR.TimelineContentVMixInput> {
 	return literal<TimelineBlueprintExt<TSR.TimelineContentVMixInput>>({
 		id: '',
@@ -119,6 +120,7 @@ function vmixBedPlayObject(
 			type: TSR.TimelineContentTypeVMix.INPUT,
 			playing: true,
 			loop: true,
+			restart,
 		},
 	})
 }
@@ -469,8 +471,8 @@ export function createOutroBackgroundMusicMutePiece(
 }
 
 /**
- * The piece a `bg-music` RE piece emits: starts the declared bed (vMix input
- * restart + unmute) and hard-mutes the
+ * The piece a `bg-music` RE piece emits: starts the declared bed from 0 (vMix
+ * RESTART_INPUT keyed on the piece id, so every BGM element rewinds) + unmute and hard-mutes the
  * other bed — the explicit "switch music from this part onward" marker.
  * Returns undefined when `fileName` maps to no bed input.
  */
@@ -494,7 +496,7 @@ export function createBackgroundMusicBedPiece(
 		content: {
 			fileName: playFile,
 			timelineObjects: [
-				vmixBedPlayObject(bed, { start: 0 }, 1),
+				vmixBedPlayObject(bed, { start: 0 }, 1, pieceExternalId),
 				vmixBedAudioObject(bed, { start: 0 }, 1, {
 					muted: false,
 					volume: getVmixBedVolume(config),
