@@ -94,6 +94,13 @@ export function getSourceLayer(): ISourceLayer[] {
 			// with Camera in the UI while Caspar still plays the graphic on the clean-GFX feed.
 		},
 		{
+			_id: SourceLayer.PgmSource,
+			type: SourceLayerType.GRAPHICS,
+			_rank: 205.5,
+			name: 'PGM SRC',
+			abbreviation: 'SRC',
+		},
+		{
 			_id: SourceLayer.PgmDoubleBoxLoop,
 			type: SourceLayerType.GRAPHICS,
 			_rank: 204,
