@@ -23,6 +23,8 @@ export enum SourceLayer {
 	 * Output layer is still GFX (PGM track is isFlattened) — Caspar channel is PGM.
 	 */
 	PgmLowerThird = 'lower_third_pgm',
+	/** SRC pill — own source layer so it is not pruned against the L3D on {@link SourceLayer.PgmLowerThird}. */
+	PgmSource = 'source_pgm',
 	/**
 	 * PGM DoubleBox compositing frame (db_loop). Separate from VT so editorial VT
 	 * parts do not fight an OutOnRundownEnd piece on the exclusive VT source layer.
@@ -124,6 +126,7 @@ export function getOutputLayerForSourceLayer(layer: SourceLayer): OutputLayer {
 		case SourceLayer.LowerThird:
 		case SourceLayer.IluMedia:
 		case SourceLayer.PgmLowerThird:
+		case SourceLayer.PgmSource:
 		case SourceLayer.PgmDoubleBoxLoop:
 		case SourceLayer.FullBgLoop:
 		case SourceLayer.LedBgLoopZoom:

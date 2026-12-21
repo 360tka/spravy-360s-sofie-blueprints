@@ -80,6 +80,10 @@ export enum CasparCGLayers {
 	CasparCGGraphicsPgmLowerThird = 'casparcg_graphics_pgm_l3d',
 	/** Look B topic / SYN L3Ds (BG B layer 121). */
 	CasparCGGraphicsPgmLowerThirdB = 'casparcg_graphics_pgm_l3d_b',
+	/** Look A SRC outside the ILU window (BG A layer 122) — own CG layer so it coexists with L3Ds. */
+	CasparCGGraphicsPgmSource = 'casparcg_graphics_pgm_source',
+	/** Look B SRC outside the ILU window (BG B layer 122). */
+	CasparCGGraphicsPgmSourceB = 'casparcg_graphics_pgm_source_b',
 	CasparCGGraphicsTicker = 'casparcg_graphics_ticker',
 	CasparCGGraphicsStrap = 'casparcg_graphics_strap',
 	/** 360° sekúnd logo-bug — mapped to PGM channel (not LED). */

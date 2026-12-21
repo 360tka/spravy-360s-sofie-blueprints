@@ -112,6 +112,7 @@ function lookStackMappings(
 	| CasparCGLayers.CasparCGPgmDoubleBoxLoop
 	| CasparCGLayers.CasparCGGraphicsInsideIlu
 	| CasparCGLayers.CasparCGGraphicsPgmLowerThird
+	| CasparCGLayers.CasparCGGraphicsPgmSource
 > {
 	// PRELOAD (distance 1) on compose media layers: the immediate next part LOADBGs
 	// paused onto the idle look channel while Next, so a hard cut / stinger cut
@@ -135,6 +136,11 @@ function lookStackMappings(
 			lowerThird.layer,
 			LookaheadMode.NONE
 		),
+		[CasparCGLayers.CasparCGGraphicsPgmSource]: casparLayerMapping(
+			channel,
+			BgChannelLayers.GraphicsSource,
+			LookaheadMode.NONE
+		),
 	}
 }
 
@@ -152,6 +158,7 @@ function lookStackMappingsB(
 	| CasparCGLayers.CasparCGGraphicsInsideIluB
 	| CasparCGLayers.CasparCGLookCalibFrame
 	| CasparCGLayers.CasparCGGraphicsPgmLowerThirdB
+	| CasparCGLayers.CasparCGGraphicsPgmSourceB
 > {
 	return {
 		[CasparCGLayers.CasparCGLookBgLoopB]: casparLayerMapping(channel, BgChannelLayers.BgLoop, LookaheadMode.NONE),
@@ -174,6 +181,11 @@ function lookStackMappingsB(
 		[CasparCGLayers.CasparCGGraphicsPgmLowerThirdB]: casparLayerMapping(
 			lowerThird.channel,
 			lowerThird.layer,
+			LookaheadMode.NONE
+		),
+		[CasparCGLayers.CasparCGGraphicsPgmSourceB]: casparLayerMapping(
+			channel,
+			BgChannelLayers.GraphicsSource,
 			LookaheadMode.NONE
 		),
 	}

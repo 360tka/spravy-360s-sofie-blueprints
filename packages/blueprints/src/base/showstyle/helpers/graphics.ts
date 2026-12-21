@@ -636,6 +636,9 @@ function getGraphicSourceLayer(object: GraphicObjectBase): SourceLayer {
 		return SourceLayer.Logo
 	} else if (isPocasieGraphic(object) || object.clipName.match(/fullscreen/i)) {
 		return SourceLayer.GFX
+	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/source') {
+		// Own source layer: sharing PgmLowerThird made SRC and L3D-T prune each other.
+		return SourceLayer.PgmSource
 	} else if (isPgmL3dGraphic(object)) {
 		// Separate Sofie source layer from LED headline ILU — otherwise processAndPrune
 		// keeps only one WithinPart piece on LowerThird at start=0 (H3 dropped ILU PLAY).
@@ -664,6 +667,9 @@ function getGraphicTlLayer(object: GraphicObjectBase): CasparCGLayers {
 	) {
 		// Inside-ILU SRC must slide below db_loop: layer 117 sits between ILU 116 and db_loop 118.
 		return CasparCGLayers.CasparCGGraphicsInsideIlu
+	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/source') {
+		// Own CG layer (122, above L3D 121) so SRC and L3D-T can be on screen together.
+		return CasparCGLayers.CasparCGGraphicsPgmSource
 	} else if (isPgmL3dGraphic(object)) {
 		// Non-headline L3Ds ride the active look feed so transitions remove them atomically.
 		return CasparCGLayers.CasparCGGraphicsPgmLowerThird

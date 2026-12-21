@@ -195,6 +195,7 @@ export const LOOK_A_LAYERS = {
 	doubleBoxLoop: CasparCGLayers.CasparCGPgmDoubleBoxLoop,
 	insideIlu: CasparCGLayers.CasparCGGraphicsInsideIlu,
 	lowerThird: CasparCGLayers.CasparCGGraphicsPgmLowerThird,
+	source: CasparCGLayers.CasparCGGraphicsPgmSource,
 } as const
 
 export const LOOK_B_LAYERS = {
@@ -205,6 +206,7 @@ export const LOOK_B_LAYERS = {
 	doubleBoxLoop: CasparCGLayers.CasparCGPgmDoubleBoxLoopB,
 	insideIlu: CasparCGLayers.CasparCGGraphicsInsideIluB,
 	lowerThird: CasparCGLayers.CasparCGGraphicsPgmLowerThirdB,
+	source: CasparCGLayers.CasparCGGraphicsPgmSourceB,
 } as const
 
 export type LookLayers = {
@@ -215,6 +217,7 @@ export type LookLayers = {
 	doubleBoxLoop: CasparCGLayers
 	insideIlu: CasparCGLayers
 	lowerThird: CasparCGLayers
+	source: CasparCGLayers
 }
 
 const LOOK_A_TO_B: Readonly<Record<string, string>> = {
@@ -227,6 +230,7 @@ const LOOK_A_TO_B: Readonly<Record<string, string>> = {
 	[LOOK_A_LAYERS.doubleBoxLoop]: LOOK_B_LAYERS.doubleBoxLoop,
 	[LOOK_A_LAYERS.insideIlu]: LOOK_B_LAYERS.insideIlu,
 	[LOOK_A_LAYERS.lowerThird]: LOOK_B_LAYERS.lowerThird,
+	[LOOK_A_LAYERS.source]: LOOK_B_LAYERS.source,
 }
 
 const LOOK_B_TO_A: Readonly<Record<string, string>> = Object.fromEntries(
@@ -248,12 +252,14 @@ const LOOK_COMPOSE_LAYERS = new Set<string>([
 	LOOK_A_LAYERS.doubleBoxLoop,
 	LOOK_A_LAYERS.insideIlu,
 	LOOK_A_LAYERS.lowerThird,
+	LOOK_A_LAYERS.source,
 	LOOK_B_LAYERS.clip,
 	LOOK_B_LAYERS.camera,
 	LOOK_B_LAYERS.ilu,
 	LOOK_B_LAYERS.doubleBoxLoop,
 	LOOK_B_LAYERS.insideIlu,
 	LOOK_B_LAYERS.lowerThird,
+	LOOK_B_LAYERS.source,
 ])
 
 /**
@@ -1527,6 +1533,8 @@ const LOOK_L3D_TEMPLATE_LAYERS = new Set<string>([
 	CasparCGLayers.CasparCGGraphicsInsideIluB,
 	CasparCGLayers.CasparCGGraphicsPgmLowerThird,
 	CasparCGLayers.CasparCGGraphicsPgmLowerThirdB,
+	CasparCGLayers.CasparCGGraphicsPgmSource,
+	CasparCGLayers.CasparCGGraphicsPgmSourceB,
 ])
 const HEADLINE_L3D_TEMPLATE_LAYERS = new Set<string>([CasparCGLayers.CasparCGGraphicsHeadline])
 const L3D_TEMPLATE_LAYERS = new Set<string>([...LOOK_L3D_TEMPLATE_LAYERS, ...HEADLINE_L3D_TEMPLATE_LAYERS])

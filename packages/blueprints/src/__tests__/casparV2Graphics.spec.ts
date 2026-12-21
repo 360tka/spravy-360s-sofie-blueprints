@@ -245,7 +245,7 @@ describe('casparV2Graphics', () => {
 		expect(caspar?.data).toEqual({ headline: 'Slovan', kicker: 'ŠPORT' })
 	})
 
-	it('routes gfx/source to PGM lower-third with source field only', () => {
+	it('routes gfx/source to its own PGM SRC layer with source field only', () => {
 		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'src1',
@@ -258,11 +258,40 @@ describe('casparV2Graphics', () => {
 			},
 		]).pieces[0]
 
-		expect(piece?.sourceLayerId).toBe(SourceLayer.PgmLowerThird)
-		expect(piece?.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsPgmLowerThird)
+		expect(piece?.sourceLayerId).toBe(SourceLayer.PgmSource)
+		expect(piece?.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsPgmSource)
 		const caspar = piece?.content.timelineObjects?.[0]?.content as TSR.TimelineContentCCGTemplate
 		expect(caspar?.name).toBe('gfx/source')
 		expect(caspar?.data).toEqual({ source: 'TASR' })
+	})
+
+	it('keeps SRC and L3D-T on separate source + Caspar layers so both air together', () => {
+		const pieces = parseGraphicsFromObjects(baseStudioConfig, [
+			{
+				id: 'src1',
+				objectType: ObjectType.Graphic,
+				clipName: 'gfx/source',
+				objectTime: 0,
+				duration: 3000,
+				isAdlib: false,
+				attributes: { source: 'TASR' },
+			},
+			{
+				id: 'l3dt',
+				objectType: ObjectType.Graphic,
+				clipName: 'gfx/l3d-tema',
+				objectTime: 0,
+				duration: 3000,
+				isAdlib: false,
+				attributes: { headline: 'Téma' },
+			},
+		]).pieces
+		const src = pieces.find((p) => p.externalId?.includes('src1') || p.name?.includes('TASR'))
+		const tema = pieces.find((p) => p !== src)
+		expect(src?.sourceLayerId).toBe(SourceLayer.PgmSource)
+		expect(tema?.sourceLayerId).toBe(SourceLayer.PgmLowerThird)
+		expect(src?.sourceLayerId).not.toBe(tema?.sourceLayerId)
+		expect(src?.content.timelineObjects?.[0]?.layer).not.toBe(tema?.content.timelineObjects?.[0]?.layer)
 	})
 
 	it('passes insideIlu to gfx/source when the DoubleBox window toggle is on', () => {

@@ -58,6 +58,8 @@ export const BgChannelLayers = {
 	 */
 	CalibrationFrame: 119,
 	GraphicsLowerThird: 121,
+	/** SRC pill outside the ILU window — above L3D so both show at once. */
+	GraphicsSource: 122,
 } as const
 
 /**
