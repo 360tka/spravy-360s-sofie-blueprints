@@ -945,6 +945,26 @@ describe('casparV2Graphics', () => {
 		expect(result.adLibPieces[0]?.prerollDuration).toBe(baseStudioConfig.casparcgLatency)
 	})
 
+	it('holds headline ILU last frame without starttime seek (re-PLAY past EOF goes black)', () => {
+		const piece = parseGraphicsFromObjects(baseStudioConfig, [
+			{
+				id: 'ilu',
+				objectType: ObjectType.Graphic,
+				clipName: 'gfx/headline',
+				objectTime: 0,
+				duration: 8000,
+				isAdlib: false,
+				attributes: { iluFile: 'clips/headline1.mp4', sourceDuration: 5000 },
+			},
+		]).pieces[0]
+
+		expect(piece?.content.timelineObjects?.[0]?.content).toMatchObject({
+			loop: false,
+			noStarttime: true,
+			length: 5000,
+		})
+	})
+
 	it('maps Rundown Editor v2 piece types to gfx clipNames and template data', () => {
 		const segment = convertIngestData(
 			{
