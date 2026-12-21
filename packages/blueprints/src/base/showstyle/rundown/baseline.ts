@@ -15,9 +15,12 @@ import { StudioConfig } from '../../studio/helpers/config.js'
 import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../../studio/layers.js'
 import { getSisyfosBaseline } from '../helpers/audio.js'
 import { createVmixMicBaselineAudioObject } from '../helpers/backgroundMusic.js'
+import { DEFAULT_BG_LOOP_FILE } from '../helpers/clips.js'
 import { parseConfig } from '../helpers/config.js'
 import { createDebugChannelLabelTimeline } from '../helpers/debugChannelLabels.js'
 import { DOUBLEBOX_LOOP_FILE } from '../helpers/doubleboxLoop.js'
+import { LED_POD_HEADLINE_FILE } from '../helpers/ledPodHeadline.js'
+import { toCasparPlayPath } from '../helpers/mediaPackages.js'
 import { vmixLayerTransformFromFill } from '../helpers/pgmCamera.js'
 import { resolveRehearsalCalibration } from '../helpers/studioCalibration.js'
 import {
@@ -66,6 +69,8 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 			// gets the DoubleBox frame so framing can be checked live on PGM.
 			...getRehearsalCalibrationFrames(config),
 
+			...getLedPreShowFrames(),
+
 			...createDebugChannelLabelTimeline(config),
 
 			literal<TimelineBlueprintExt<TSR.TimelineContentSisyfosChannels>>({
@@ -85,6 +90,33 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
 			}),
 		],
 	}
+}
+
+/**
+ * LED pre-show dress (exception to the editorial rule, like calibration): the show
+ * opens on headlines, so from activation until the first Take the LED runs the
+ * headline `bg_loop` (110) + pod (112) instead of black on the recording. Ends with
+ * `.before_first_part`; the first headline's own pieces carry the same files on.
+ * Lookahead can't do this — TSR Caspar turns same-layer lookahead into LOADBG.
+ */
+function getLedPreShowFrames(): TimelineBlueprintExt[] {
+	return [
+		[CasparCGLayers.CasparCGClipPlayer1, DEFAULT_BG_LOOP_FILE],
+		[CasparCGLayers.CasparCGLedPodHeadline, toCasparPlayPath(LED_POD_HEADLINE_FILE)],
+	].map(([layer, file]) =>
+		literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
+			id: '',
+			enable: { while: `.${TimelineObjClassesCore.BeforeFirstPart}` },
+			priority: 0,
+			layer,
+			content: {
+				deviceType: TSR.DeviceType.CASPARCG,
+				type: TSR.TimelineContentTypeCasparCg.MEDIA,
+				file,
+				loop: true,
+			},
+		})
+	)
 }
 
 /**

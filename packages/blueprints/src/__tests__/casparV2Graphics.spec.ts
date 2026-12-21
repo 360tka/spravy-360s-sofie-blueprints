@@ -446,16 +446,18 @@ describe('casparV2Graphics', () => {
 		expect(countup).toBeUndefined()
 	})
 
-	it('does not play assets/pod_headline from the baseline — it is an editorial pod-headline piece now', () => {
-		const baseline = getBaseline(mockRundownContext())
-		const pod = baseline.timelineObjects?.find(
-			(obj) =>
-				obj.layer === CasparCGLayers.CasparCGLedPodHeadline &&
-				obj.content.deviceType === TSR.DeviceType.CASPARCG &&
-				'type' in obj.content &&
-				obj.content.type === TSR.TimelineContentTypeCasparCg.MEDIA
-		)
-		expect(pod).toBeUndefined()
+	it('plays bg_loop + pod_headline on the LED from the baseline only before the first Take', () => {
+		const timeline = getBaseline(mockRundownContext()).timelineObjects ?? []
+		for (const [layer, file] of [
+			[CasparCGLayers.CasparCGClipPlayer1, 'loops/bg_loop'],
+			[CasparCGLayers.CasparCGLedPodHeadline, 'assets/pod_headline'],
+		] as const) {
+			const objs = timeline.filter((obj) => obj.layer === layer)
+			// Pre-show dress only — after the first Take the editorial pieces own the layer.
+			expect(objs).toHaveLength(1)
+			expect(objs[0].enable).toEqual({ while: '.before_first_part' })
+			expect(objs[0].content).toMatchObject({ type: TSR.TimelineContentTypeCasparCg.MEDIA, file, loop: true })
+		}
 	})
 
 	it('does not start gfx/logo-bug HTML in rundown baseline', () => {
@@ -471,17 +473,16 @@ describe('casparV2Graphics', () => {
 		expect(logo).toBeUndefined()
 	})
 
-	it('baseline has no bg_loop (LED or look channels), phase-locks db_loop, and emits no Caspar routes/CAM/wipes', () => {
+	it('baseline has no look-channel bg_loop, phase-locks db_loop, and emits no Caspar routes/CAM/wipes', () => {
 		const baseline = getBaseline(mockRundownContext())
 		const timeline = baseline.timelineObjects ?? []
-		const ledLoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer1)
 		const lookALoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGLookBgLoop)
 		const lookBLoop = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGLookBgLoopB)
 		const pgmClip2 = timeline.find((obj) => obj.layer === CasparCGLayers.CasparCGClipPlayer2)
 
 		expect(pgmClip2).toBeUndefined()
-		// Every on-screen element comes from an editorial piece: no baseline bg_loop anywhere.
-		expect(ledLoop).toBeUndefined()
+		// Every on-screen element comes from an editorial piece: no baseline bg_loop on the looks
+		// (the LED pre-first-Take dress is covered above).
 		expect(lookALoop).toBeUndefined()
 		expect(lookBLoop).toBeUndefined()
 		// Phase-locked db_loop runs on both slots at opacity 0.
