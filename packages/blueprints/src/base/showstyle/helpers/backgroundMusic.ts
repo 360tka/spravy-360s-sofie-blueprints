@@ -510,7 +510,7 @@ export function createBackgroundMusicBedPiece(
 /** True for the "SPRÁVY JEDNOU VETOU" segment (RE preset name "SJV") — its SYNs carry a live moderator read, so the mic stays up. */
 export function isSjvSegmentName(name: string): boolean {
 	const normalized = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
-	return /^(?:spravy jednou|sjv(?:\b|$))/u.test(normalized)
+	return /^(?:spravy jednou|sjv(?![\p{L}\p{N}]))/u.test(normalized)
 }
 
 /** True when the segment name starts with "sport" (accent-insensitive) — used for live-read mic behavior. */
