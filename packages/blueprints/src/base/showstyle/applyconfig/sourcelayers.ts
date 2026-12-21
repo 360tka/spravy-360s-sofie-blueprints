@@ -170,14 +170,6 @@ export function getSourceLayer(): ISourceLayer[] {
 			isHidden: true,
 		},
 		{
-			_id: SourceLayer.CountupHold,
-			type: SourceLayerType.UNKNOWN,
-			_rank: 208,
-			name: 'Countup hold',
-			abbreviation: 'Ch',
-			isHidden: true,
-		},
-		{
 			_id: SourceLayer.LookIdlePreview,
 			type: SourceLayerType.UNKNOWN,
 			_rank: 209,

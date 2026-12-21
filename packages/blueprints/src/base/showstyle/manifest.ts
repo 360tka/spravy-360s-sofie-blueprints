@@ -26,9 +26,8 @@ import { getSegment } from './getSegment.js'
 import { getShowStyleVariantId } from './getShowStyleVariantId.js'
 import { parseConfig, ShowStyleConfig } from './helpers/config.js'
 import {
-	COUNTUP_HOLD_EXTERNAL_ID_SUFFIX,
 	COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX,
-	createCountupHoldPiece,
+	createCountupRevealPiece,
 	retimeCountupRevealPieceForShowClock,
 } from './helpers/countupReveal.js'
 import {
@@ -45,7 +44,7 @@ import {
 import { getRundown } from './rundown/index.js'
 import { syncIngestUpdateToPartInstance } from './syncIngestUpdateToPartInstance.js'
 import { validateConfig } from './validateConfig.js'
-import type { CountupRevealRetimeOptions } from './helpers/countupReveal.js'
+import type { CountupPiecePrivateData, CountupRevealRetimeOptions } from './helpers/countupReveal.js'
 
 /** Ignore correction differences within one 25 fps frame; larger differences are retimed exactly. */
 const COUNTUP_TIMING_CORRECTION_DEADBAND_MS = 40
@@ -144,23 +143,26 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 		const config = parseConfig(context).studio
 		const playoutState = playoutPersistentState as BlueprintPlayoutPersistentStore<SpravyPlayoutState>
 		const nextPartInstance = await context.getPartInstance('next')
-		if (!context.isRehearsal) {
-			const now = context.getCurrentTime()
-			let countupStartedAt = playoutState.getKey('countupStartedAt')
-			if (typeof countupStartedAt !== 'number') {
-				countupStartedAt = now
-				playoutState.setKey('countupStartedAt', countupStartedAt)
-				if (nextPartInstance?._id) playoutState.setKey('countupFirstTakePartInstanceId', nextPartInstance._id)
-			}
-			playoutState.setKey('countupLastTakeAt', now)
-			if (nextPartInstance?._id) playoutState.setKey('countupLastTakePartInstanceId', nextPartInstance._id)
-			await retimeCountupRevealPieces(context, config, Math.max(0, now - countupStartedAt))
+		const now = context.getCurrentTime()
+		// The countup mirrors the record clock: zero at the first Take. Core never
+		// clears persistent state, so restart it on a fresh activation (no part on
+		// air yet). Rehearsal runs the same clock so a dry run matches the show;
+		// the first on-air Take restarts it together with the real recording.
+		let countupStartedAt = playoutState.getKey('countupStartedAt')
+		if (
+			typeof countupStartedAt !== 'number' ||
+			!(await context.getPartInstance('current')) ||
+			(playoutState.getKey('countupClockRehearsal') && !context.isRehearsal)
+		) {
+			countupStartedAt = now
+			playoutState.setKey('countupStartedAt', countupStartedAt)
+			playoutState.setKey('countupClockRehearsal', context.isRehearsal)
+			playoutState.setKey('countupFirstTakePartInstanceId', nextPartInstance?._id)
+			playoutState.setKey('countupExactCorrectedPartInstanceId', undefined)
 		}
-		// Out-of-order navigation latched earlier: keep the countup paused here too
-		// (covers nexts that were already selected before the flag was set).
-		if (playoutState.getKey('countupPaused')) {
-			await ensureCountupHoldPiece(context, nextPartInstance, config)
-		}
+		playoutState.setKey('countupLastTakeAt', now)
+		if (nextPartInstance?._id) playoutState.setKey('countupLastTakePartInstanceId', nextPartInstance._id)
+		await retimeCountupRevealPieces(context, config, Math.max(0, now - countupStartedAt))
 		if (context.isRehearsal) return
 		await ensureVmixRecordingPiece(context, nextPartInstance)
 		playoutState.setKey('vmixRecordingStarted', true)
@@ -187,11 +189,6 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 	): Promise<void> => {
 		const config = parseConfig(context).studio
 		const playoutState = playoutPersistentState as BlueprintPlayoutPersistentStore<SpravyPlayoutState>
-		// A user-selected next (jump further than one TAKE, or TAKE previous)
-		// breaks the story's logical order — latch the countup pause and arm the
-		// selected part so the loop freezes at take and stays frozen. The initial
-		// next selection before the first Take is also `manuallySelected`, so the
-		// latch requires an on-air current part — never freeze an unstarted show.
 		const currentPartInstance = await context.getPartInstance('current')
 		const nextPartInstance = await context.getPartInstance('next')
 		const countupStartedAt = playoutState.getKey('countupStartedAt')
@@ -199,7 +196,6 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 		const plannedCurrentStart = currentPartInstance?.timings?.plannedStartedPlayback ?? reportedCurrentStart
 		if (
 			currentPartInstance &&
-			!currentPartInstance.rehearsal &&
 			typeof countupStartedAt === 'number' &&
 			typeof reportedCurrentStart === 'number' &&
 			typeof plannedCurrentStart === 'number' &&
@@ -217,7 +213,15 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 			)
 			if (corrected) playoutState.setKey('countupExactCorrectedPartInstanceId', currentPartInstance._id)
 		}
-		if (nextPartInstance && !nextPartInstance.rehearsal && typeof countupStartedAt === 'number') {
+		if (
+			currentPartInstance &&
+			nextPartInstance &&
+			typeof countupStartedAt === 'number' &&
+			nextPartInstance.segmentId !== currentPartInstance.segmentId
+		) {
+			await resyncCountupAtSegmentStart(context, config, nextPartInstance)
+		}
+		if (nextPartInstance && typeof countupStartedAt === 'number') {
 			const predictedElapsed = predictedShowElapsedAtAutoNextStart(
 				currentPartInstance,
 				countupStartedAt,
@@ -227,22 +231,6 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 			if (predictedElapsed !== undefined) {
 				await retimeCountupRevealPieces(context, config, predictedElapsed)
 			}
-		}
-		if (context.manuallySelected) {
-			// Latch only when the selection breaks the story order — re-affirming the
-			// auto-selected natural next (recorded below) must not freeze the loop.
-			// Compare the underlying Part, not the PartInstance: a manual re-pick of
-			// the same Part creates a fresh PartInstance. And the initial pre-show
-			// selection never latches: no on-air current part.
-			const expectedNextId = playoutState.getKey('expectedNextPartId')
-			if (currentPartInstance && expectedNextId && nextPartInstance?.part._id !== expectedNextId) {
-				playoutState.setKey('countupPaused', true)
-			}
-		} else if (nextPartInstance) {
-			playoutState.setKey('expectedNextPartId', nextPartInstance.part._id)
-		}
-		if (playoutState.getKey('countupPaused')) {
-			await ensureCountupHoldPiece(context, nextPartInstance, config)
 		}
 		// A wiped take must change the vMix PROGRAM input; repair segment-scoped
 		// A/B mistakes before the preview arm reads the next part's slot.
@@ -270,14 +258,12 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 interface SpravyPlayoutState {
 	vmixRecordingStarted?: boolean
 	countupStartedAt?: number
+	/** The clock above was started by a rehearsal Take — the first on-air Take restarts it. */
+	countupClockRehearsal?: boolean
 	countupFirstTakePartInstanceId?: string
 	countupLastTakeAt?: number
 	countupLastTakePartInstanceId?: string
 	countupExactCorrectedPartInstanceId?: string
-	/** Latched by `manuallySelected` onSetAsNext — holds `gfx/logo-counter` for the rest of the show. */
-	countupPaused?: boolean
-	/** Underlying Part id of the last auto-selected natural next — a manual selection differing from it breaks order. */
-	expectedNextPartId?: string
 }
 
 async function retimeCountupRevealPieces(
@@ -322,24 +308,25 @@ function predictedShowElapsedAtAutoNextStart(
 }
 
 /**
- * Arm the nexted part with the countup hold piece (`playing:false` at priority 4)
- * unless it already carries one (e.g. a Core-continued infinite copy). The piece
- * stays dormant while the part is next and pauses the loop the instant the part
- * is taken — the producer stays paused because every later nexted part is armed
- * the same way while the flag is set.
+ * Segment boundary: replace the countup carried in from the previous segment
+ * with a fresh copy in the nexted part, so its milestones are rescheduled from
+ * the record clock (onTake / the auto-next prediction retime it). Never at part
+ * boundaries — the fresh CG ADD re-animates the counter, which the segment
+ * transition covers. Bounded and AdLib counters keep their own schedule.
  */
-async function ensureCountupHoldPiece(
+async function resyncCountupAtSegmentStart(
 	context: Pick<IOnSetAsNextContext, 'getPieceInstances' | 'insertPiece'> & ICommonContext,
-	partInstance: IBlueprintPartInstance | undefined,
-	studioConfig: StudioConfig
+	studioConfig: StudioConfig,
+	nextPartInstance: IBlueprintPartInstance
 ): Promise<void> {
-	if (!partInstance) return
-	const nextPieces = await context.getPieceInstances('next')
-	if (nextPieces.some((instance) => instance.piece.externalId?.endsWith(COUNTUP_HOLD_EXTERNAL_ID_SUFFIX))) return
-	// The countup is editorial now — without its reveal piece in play there is
-	// nothing to pause, so the hold must not CG ADD the template on its own.
-	if (!nextPieces.some((instance) => instance.piece.externalId?.endsWith(COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX))) return
-	await context.insertPiece('next', createCountupHoldPiece(context, partInstance.part.externalId, studioConfig))
+	const reveals = (await context.getPieceInstances('next')).filter((instance) =>
+		instance.piece.externalId?.endsWith(COUNTUP_REVEAL_EXTERNAL_ID_SUFFIX)
+	)
+	// Nothing carried in, or the part already starts its own (authored or resynced) copy.
+	if (!reveals.length || reveals.some((instance) => !instance.infinite?.fromPreviousPart)) return
+	if (reveals.some((instance) => (instance.piece.privateData as CountupPiecePrivateData)?.countupFixedSchedule))
+		return
+	await context.insertPiece('next', createCountupRevealPiece(context, studioConfig, nextPartInstance.part.externalId))
 }
 
 /**

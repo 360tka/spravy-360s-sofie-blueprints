@@ -742,108 +742,111 @@ describe('countup show clock', () => {
 		expect(updates).toHaveLength(0)
 		expect(state.getKey('countupExactCorrectedPartInstanceId')).toBe('db-part-instance')
 	})
-})
-
-describe('countup hold on out-of-order navigation', () => {
-	/** Persistent-state store stub preloaded with `initial`. */
-	const makePersistentState = (initial: Record<string, unknown> = {}) => {
-		const store = { ...initial }
-		return {
-			getKey: (key: string) => store[key],
-			setKey: (key: string, value: unknown) => {
-				store[key] = value
-			},
-		} as unknown as BlueprintPlayoutPersistentStore<{ countupPaused?: boolean; expectedNextPartId?: string }>
-	}
-
-	/**
-	 * onSetAsNext context: `manuallySelected` mirrors Core's user-driven setNext,
-	 * `currentPartId`/`nextPartId` are the underlying Part ids (a manual re-pick
-	 * makes a new PartInstance over the same Part). `inserted` captures pieces.
-	 */
-	const makeContext = (
-		config: StudioConfig,
-		manuallySelected: boolean,
-		currentPartId: string | undefined,
-		nextPartId: string | undefined,
-		nextPieceExternalIds: string[] = []
-	) => {
-		const inserted: IBlueprintPiece[] = []
-		const context = {
-			manuallySelected,
-			getStudioConfig: () => ({ studio: config }),
+	const makeTakeContext = (opts: {
+		now: number
+		isRehearsal: boolean
+		hasCurrent: boolean
+		updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }>
+	}) =>
+		({
+			getStudioConfig: () => ({ studio: baseStudioConfig }),
 			getShowStyleConfig: () => ({ dvePresets: {} }),
-			getHashId: (id: string) => id,
-			getPartInstance: async (part: 'current' | 'next') => {
-				const partId = part === 'current' ? currentPartId : nextPartId
-				return partId === undefined
+			getHashId: (origin: string) => `hash_${origin}`,
+			getCurrentTime: () => opts.now,
+			isRehearsal: opts.isRehearsal,
+			getPartInstance: async (part: 'current' | 'next') =>
+				part === 'current' && !opts.hasCurrent
 					? undefined
-					: { _id: `inst_${part}_${partId}_${Math.random()}`, part: { _id: partId } }
-			},
-			getPieceInstances: async (_part: 'current' | 'next') =>
-				nextPieceExternalIds.map((externalId) => ({ _id: externalId, piece: { externalId, content: {} } })),
-			insertPiece: async (_part: 'next', piece: IBlueprintPiece) => {
-				inserted.push(piece)
+					: { _id: `${part}-part-instance`, rehearsal: opts.isRehearsal, part: {} },
+			getPieceInstances: async () => [makeRevealInstance()],
+			updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+				opts.updates.push({ id, piece })
 				return {}
 			},
-		}
-		return { context: context as unknown as IOnSetAsNextContext, inserted }
-	}
+			insertPiece: async () => ({}),
+		}) as unknown as IOnTakeContext
 
-	it('auto-next records the natural next; a manual re-pick of the same Part does not pause', async () => {
-		// Auto selection (auto-next after a Take) records the natural next Part id.
-		const auto = makeContext(baseStudioConfig, false, 'cur', 'n1')
-		const state = makePersistentState()
-		await baseManifest.onSetAsNext?.(auto.context, state)
-		expect(state.getKey('expectedNextPartId')).toBe('n1')
-		expect(state.getKey('countupPaused')).toBeUndefined()
-		expect(auto.inserted).toHaveLength(0)
-
-		// Re-affirming that same next part by hand (new PartInstance, same Part)
-		// does not break story order → no pause, no hold piece.
-		const reaffirm = makeContext(baseStudioConfig, true, 'cur', 'n1')
-		await baseManifest.onSetAsNext?.(reaffirm.context, state)
-		expect(state.getKey('countupPaused')).toBeUndefined()
-		expect(reaffirm.inserted).toHaveLength(0)
+	it('rehearsal Takes run the record clock too', async () => {
+		const updates: Array<{ id: string; piece: Partial<IBlueprintPiece> }> = []
+		const { state } = makePersistentState()
+		const t0 = 1_700_000_000_000
+		await baseManifest.onTake?.(makeTakeContext({ now: t0, isRehearsal: true, hasCurrent: false, updates }), state)
+		await baseManifest.onTake?.(
+			makeTakeContext({ now: t0 + 35000, isRehearsal: true, hasCurrent: true, updates }),
+			state
+		)
+		expect(state.getKey('countupStartedAt')).toBe(t0)
+		// Počítadlo part taken 35 s into the show: 100 s lands 65 s into that part, not 100 s.
+		expect(keyframeStarts(updates[1].piece.content)).toEqual([2500, 65000, 165000, 265000])
 	})
 
-	it('a manual jump to a different Part while on air latches and arms the hold piece', async () => {
-		const state = makePersistentState({ expectedNextPartId: 'n1' })
-		// The editorial reveal piece rides along as a continued infinite — the hold pauses it.
-		const jump = makeContext(baseStudioConfig, true, 'cur', 'n5', ['part-db-1_countup_reveal'])
-		await baseManifest.onSetAsNext?.(jump.context, state)
-		expect(state.getKey('countupPaused')).toBe(true)
-		expect(jump.inserted).toHaveLength(1)
-		expect(jump.inserted[0]?.externalId?.endsWith('_countuphold')).toBe(true)
-		expect(jump.inserted[0]?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
-		expect(jump.inserted[0]?.sourceLayerId).toBe(SourceLayer.CountupHold)
-		const obj = jump.inserted[0]?.content.timelineObjects?.[0]
-		expect(obj?.layer).toBe(CasparCGLayers.CasparCGGraphicsLogo)
-		expect(obj?.content).toMatchObject({
-			type: TSR.TimelineContentTypeCasparCg.TEMPLATE,
-			name: 'gfx/logo-counter',
-			data: { hold: true, showCounter: false },
+	it('restarts the clock on a fresh activation and on the first on-air Take after rehearsal', async () => {
+		const t0 = 1_700_000_000_000
+		const stale = makePersistentState({ countupStartedAt: t0 - 3_600_000 })
+		await baseManifest.onTake?.(
+			makeTakeContext({ now: t0, isRehearsal: false, hasCurrent: false, updates: [] }),
+			stale.state
+		)
+		expect(stale.state.getKey('countupStartedAt')).toBe(t0)
+
+		const rehearsed = makePersistentState({ countupStartedAt: t0, countupClockRehearsal: true })
+		await baseManifest.onTake?.(
+			makeTakeContext({ now: t0 + 50000, isRehearsal: false, hasCurrent: true, updates: [] }),
+			rehearsed.state
+		)
+		expect(rehearsed.state.getKey('countupStartedAt')).toBe(t0 + 50000)
+		expect(rehearsed.state.getKey('countupClockRehearsal')).toBe(false)
+	})
+
+	describe('segment-boundary resync', () => {
+		const continued = (privateData?: unknown) => ({
+			...makeRevealInstance(),
+			_id: 'continued-countup',
+			infinite: { infiniteInstanceIndex: 3, fromPreviousPart: true },
+			piece: { ...makeRevealInstance().piece, privateData },
+		})
+		const runSetAsNext = async (nextSegmentId: string, nextPieces: unknown[]) => {
+			const inserted: IBlueprintPiece[] = []
+			const context = {
+				manuallySelected: true,
+				getStudioConfig: () => ({ studio: baseStudioConfig }),
+				getShowStyleConfig: () => ({ dvePresets: {} }),
+				getHashId: (origin: string) => `hash_${origin}`,
+				getCurrentTime: () => 1_700_000_100_000,
+				getPartInstance: async (part: 'current' | 'next') =>
+					part === 'current'
+						? { _id: 'cur', rehearsal: false, segmentId: 'seg-1', part: { _id: 'cur-part' } }
+						: {
+								_id: 'nxt',
+								rehearsal: false,
+								segmentId: nextSegmentId,
+								part: { _id: 'nxt-part', externalId: 'nxt-part' },
+							},
+				getPieceInstances: async (part: 'current' | 'next') => (part === 'next' ? nextPieces : []),
+				updatePieceInstance: async () => ({}),
+				insertPiece: async (_part: 'next', piece: IBlueprintPiece) => {
+					inserted.push(piece)
+					return {}
+				},
+			} as unknown as IOnSetAsNextContext
+			await baseManifest.onSetAsNext?.(
+				context,
+				makePersistentState({ countupStartedAt: 1_700_000_000_000 }).state
+			)
+			return inserted.filter((piece) => piece.externalId?.endsWith('_countup_reveal'))
+		}
+
+		it('inserts a fresh counter in the first part of a new segment', async () => {
+			const inserted = await runSetAsNext('seg-2', [continued()])
+			expect(inserted).toHaveLength(1)
+			expect(inserted[0].externalId).toBe('nxt-part_countup_reveal')
+			expect(inserted[0].lifespan).toBe(PieceLifespan.OutOnRundownEnd)
 		})
 
-		// Later nexts keep the hold armed (pause persists across the rundown),
-		// and a part already carrying a hold copy is not armed twice.
-		const armedAgain = makeContext(baseStudioConfig, false, 'n5', 'n6', ['n6_countuphold'])
-		await baseManifest.onSetAsNext?.(armedAgain.context, state)
-		expect(armedAgain.inserted).toHaveLength(0)
-	})
-
-	it('arms no hold piece when the editorial countup is not in the rundown', async () => {
-		const state = makePersistentState({ expectedNextPartId: 'n1' })
-		const jump = makeContext(baseStudioConfig, true, 'cur', 'n5')
-		await baseManifest.onSetAsNext?.(jump.context, state)
-		expect(jump.inserted).toHaveLength(0)
-	})
-
-	it('manual selection before the first Take never latches (no current part)', async () => {
-		const state = makePersistentState()
-		const preshow = makeContext(baseStudioConfig, true, undefined, 'n1')
-		await baseManifest.onSetAsNext?.(preshow.context, state)
-		expect(state.getKey('countupPaused')).toBeUndefined()
-		expect(preshow.inserted).toHaveLength(0)
+		it('never resyncs at part boundaries, over an own copy, or a fixed-schedule counter', async () => {
+			expect(await runSetAsNext('seg-1', [continued()])).toHaveLength(0)
+			expect(await runSetAsNext('seg-2', [continued(), makeRevealInstance()])).toHaveLength(0)
+			expect(await runSetAsNext('seg-2', [continued({ countupFixedSchedule: true })])).toHaveLength(0)
+		})
 	})
 })
