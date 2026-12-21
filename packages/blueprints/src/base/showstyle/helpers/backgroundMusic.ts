@@ -384,7 +384,8 @@ export function createVmixMicRampDownTimelineObjects(
 
 /**
  * End background music cleanly at the Outro: fade the active vMix bed to zero
- * over the first second, keep inactive beds muted at zero, then stop the inputs.
+ * over the first second, keep inactive beds muted at zero, then switch the
+ * active bed's Audio off and stop the inputs.
  */
 function createOutroBedEndTimelineObjects(
 	prerollMs: number,
@@ -395,11 +396,15 @@ function createOutroBedEndTimelineObjects(
 	return (Object.keys(VMIX_BED_LAYERS) as VmixBed[]).flatMap((bed) => {
 		const isActive = bed === activeBed
 		return [
-			vmixBedAudioObject(bed, { start: bedEndStartMs }, 2, {
+			vmixBedAudioObject(bed, isActive ? { start: bedEndStartMs, duration: 1000 } : { start: bedEndStartMs }, 2, {
 				muted: !isActive,
 				volume: 0,
 				...(isActive ? { fade: 1000 } : {}),
 			}),
+			// Audio button off after the fade: pause alone has let the bed play on in vMix.
+			...(isActive
+				? [vmixBedAudioObject(bed, { start: bedEndStartMs + 1000 }, 2, { muted: true, volume: 0 })]
+				: []),
 			vmixBedStopObject(bed, { start: bedEndStartMs + 1000 }, 2),
 		]
 	})
