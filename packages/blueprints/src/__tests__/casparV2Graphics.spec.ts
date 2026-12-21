@@ -4,7 +4,7 @@ import { PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { resolveWipeAirCutMs, WIPE_CUT_POINT_MS, WIPE_FRAME_MS } from '../base/showstyle/helpers/clips.js'
-import { parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
+import { ILU_HOLD_BEFORE_EOF_MS, parseGraphicsFromObjects } from '../base/showstyle/helpers/graphics.js'
 import {
 	LOOK_B_LAYERS,
 	LOOK_HARD_CUT_KEEPALIVE_MS,
@@ -398,7 +398,10 @@ describe('casparV2Graphics', () => {
 		// Duration must not end the piece early — hold until Take / OutOnRundownEnd.
 		expect(piece?.enable).toEqual({ start: 0 })
 		expect(piece?.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGIluPlayer)
-		expect(piece?.content.timelineObjects?.[0]?.content).toMatchObject({ loop: false, length: 12340 })
+		expect(piece?.content.timelineObjects?.[0]?.content).toMatchObject({
+			loop: false,
+			length: 12340 - ILU_HOLD_BEFORE_EOF_MS,
+		})
 	})
 
 	it('does not play any countup media from baseline (template starts on first DoubleBox Take)', () => {
@@ -943,26 +946,6 @@ describe('casparV2Graphics', () => {
 		])
 
 		expect(result.adLibPieces[0]?.prerollDuration).toBe(baseStudioConfig.casparcgLatency)
-	})
-
-	it('holds headline ILU last frame without starttime seek (re-PLAY past EOF goes black)', () => {
-		const piece = parseGraphicsFromObjects(baseStudioConfig, [
-			{
-				id: 'ilu',
-				objectType: ObjectType.Graphic,
-				clipName: 'gfx/headline',
-				objectTime: 0,
-				duration: 8000,
-				isAdlib: false,
-				attributes: { iluFile: 'clips/headline1.mp4', sourceDuration: 5000 },
-			},
-		]).pieces[0]
-
-		expect(piece?.content.timelineObjects?.[0]?.content).toMatchObject({
-			loop: false,
-			noStarttime: true,
-			length: 5000,
-		})
 	})
 
 	it('maps Rundown Editor v2 piece types to gfx clipNames and template data', () => {

@@ -15,7 +15,7 @@ import {
 } from '../base/showstyle/definitions/index.js'
 import { beginVmixBedGeneration } from '../base/showstyle/helpers/backgroundMusic.js'
 import { resolveWipeAirCutMs, resolveWipeDurationMs, WIPE_CUT_POINT_MS } from '../base/showstyle/helpers/clips.js'
-import { LAST_HEADLINE_HOLD_INTO_INTRO_MS } from '../base/showstyle/helpers/graphics.js'
+import { ILU_HOLD_BEFORE_EOF_MS, LAST_HEADLINE_HOLD_INTO_INTRO_MS } from '../base/showstyle/helpers/graphics.js'
 import { vmixLayerTransformFromFill } from '../base/showstyle/helpers/pgmCamera.js'
 import {
 	armIdleLookPreviewForNext,
@@ -583,7 +583,7 @@ describe('pgmLook look-kind channels + vMix program switch', () => {
 			playing: true,
 			noStarttime: true,
 			loop: false,
-			length: 8123,
+			length: 8123 - ILU_HOLD_BEFORE_EOF_MS,
 		})
 		expect(holdMedia?.content).not.toHaveProperty('seek')
 		expect(holdMedia?.priority).toBe(2)
