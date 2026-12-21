@@ -37,6 +37,7 @@ describe('isSjvSegmentName', () => {
 
 	it('does not match names that merely start with sjv letters', () => {
 		expect(isSjvSegmentName('SJVx')).toBe(false)
+		expect(isSjvSegmentName('SJVł')).toBe(false)
 		expect(isSjvSegmentName('Správy')).toBe(false)
 	})
 })
