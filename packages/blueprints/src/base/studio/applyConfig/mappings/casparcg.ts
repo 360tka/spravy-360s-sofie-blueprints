@@ -82,16 +82,6 @@ function casparPreloadMapping(channel: number, layer: number): BlueprintMapping<
 }
 
 /**
- * WHEN_CLEAR (distance 1): while the layer is empty — i.e. before the first Take —
- * the Next part's own editorial piece (headline `bg-loop` / `pod-headline`) is
- * LOADed paused on the live layer, so the LED is dressed from activation instead
- * of black. `bg-loop` is OutOnRundownEnd, so after the first Take 110 never clears.
- */
-function casparWhenClearMapping(channel: number, layer: number): BlueprintMapping<TSR.MappingCasparCGLayer> {
-	return { ...casparPreloadMapping(channel, layer), lookahead: LookaheadMode.WHEN_CLEAR }
-}
-
-/**
  * db_loop is phase-locked from baseline and only changes opacity — lookahead
  * NONE so a LOADBG'd copy can never be promoted (`PLAY x-118` restarts the loop).
  */
@@ -186,8 +176,8 @@ export function getCasparCGMappings(config: BlueprintConfig): BlueprintMappings 
 	// there; all other L3Ds ride their look feed so transitions remove them atomically.
 
 	const mappings: BlueprintMappings = {
-		[CasparCGLayers.CasparCGClipPlayer1]: casparWhenClearMapping(ledChannel, LedChannelLayers.ClipPlayer),
-		[CasparCGLayers.CasparCGLedPodHeadline]: casparWhenClearMapping(ledChannel, LedChannelLayers.PodHeadline),
+		[CasparCGLayers.CasparCGClipPlayer1]: casparLayerMapping(ledChannel, LedChannelLayers.ClipPlayer),
+		[CasparCGLayers.CasparCGLedPodHeadline]: casparLayerMapping(ledChannel, LedChannelLayers.PodHeadline),
 		[CasparCGLayers.CasparCGLedTestframe]: casparLayerMapping(ledChannel, LedChannelLayers.TestFrame),
 		// PRELOAD (distance 1): while ZAVER+AVIZO is Next — i.e. from the moment the
 		// weather GFX starts — `LOADBG 1-115` arms `gfx/ilu-zaver`'s media paused, so
