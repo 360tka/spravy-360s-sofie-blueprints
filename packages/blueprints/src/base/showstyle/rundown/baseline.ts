@@ -1,6 +1,7 @@
 import {
 	BlueprintResultBaseline,
 	IShowStyleUserContext,
+	OnGenerateTimelineObj,
 	TimelineObjClassesCore,
 	TSR,
 } from '@sofie-automation/blueprints-integration'
@@ -99,14 +100,48 @@ export function getBaseline(context: IShowStyleUserContext): BlueprintResultBase
  * `.before_first_part`; the first headline's own pieces carry the same files on.
  * Lookahead can't do this — TSR Caspar turns same-layer lookahead into LOADBG.
  */
+const LED_PRE_SHOW_LAYERS: ReadonlyArray<[string, string]> = [
+	[CasparCGLayers.CasparCGClipPlayer1, DEFAULT_BG_LOOP_FILE],
+	[CasparCGLayers.CasparCGLedPodHeadline, toCasparPlayPath(LED_POD_HEADLINE_FILE)],
+]
+
+/**
+ * `.before_first_part` drops the instant the first Take lands, but Core starts that
+ * part's pieces `toPartDelay` (the part's max preroll) later — the LED went black in
+ * between. During the first part only, keep the pre-show object alive under (priority
+ * 0 < 1) any piece the part puts on the same layer, so the hand-over has no gap.
+ * Called from `onTimelineGenerate`.
+ */
+export function bridgeLedPreShowIntoFirstPart(
+	timeline: OnGenerateTimelineObj<TSR.TSRTimelineContent>[],
+	resolvedPieces: ReadonlyArray<{ _id: string; partInstanceId: string }>,
+	currentPartInstanceId: string | undefined,
+	previousPartInstanceId: string | undefined
+): void {
+	if (!currentPartInstanceId || previousPartInstanceId) return
+	const layers = new Set(LED_PRE_SHOW_LAYERS.map(([layer]) => layer))
+	const partPieceIds = new Set(
+		resolvedPieces.filter((p) => p.partInstanceId === currentPartInstanceId).map((p) => p._id)
+	)
+	const partLayers = new Set(
+		timeline.filter((o) => o.pieceInstanceId && partPieceIds.has(o.pieceInstanceId)).map((o) => String(o.layer))
+	)
+	for (const obj of timeline) {
+		const layer = String(obj.layer)
+		const enable = Array.isArray(obj.enable) ? undefined : obj.enable
+		if (layers.has(layer) && partLayers.has(layer) && enable?.while === PRE_SHOW_WHILE) {
+			obj.enable = { while: 1 }
+		}
+	}
+}
+
+const PRE_SHOW_WHILE = `.${TimelineObjClassesCore.BeforeFirstPart}`
+
 function getLedPreShowFrames(): TimelineBlueprintExt[] {
-	return [
-		[CasparCGLayers.CasparCGClipPlayer1, DEFAULT_BG_LOOP_FILE],
-		[CasparCGLayers.CasparCGLedPodHeadline, toCasparPlayPath(LED_POD_HEADLINE_FILE)],
-	].map(([layer, file]) =>
+	return LED_PRE_SHOW_LAYERS.map(([layer, file]) =>
 		literal<TimelineBlueprintExt<TSR.TimelineContentCCGMedia>>({
 			id: '',
-			enable: { while: `.${TimelineObjClassesCore.BeforeFirstPart}` },
+			enable: { while: PRE_SHOW_WHILE },
 			priority: 0,
 			layer,
 			content: {

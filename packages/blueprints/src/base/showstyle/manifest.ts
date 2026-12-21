@@ -42,6 +42,7 @@ import {
 	pieceInstancesHaveOutro,
 	planVmixRecordingDeadlineReconcile,
 } from './helpers/studioCalibration.js'
+import { bridgeLedPreShowIntoFirstPart } from './rundown/baseline.js'
 import { getRundown } from './rundown/index.js'
 import { syncIngestUpdateToPartInstance } from './syncIngestUpdateToPartInstance.js'
 import { validateConfig } from './validateConfig.js'
@@ -109,7 +110,7 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 	 * `onTake` only has the callback execution time; this replaces it with the
 	 * same gateway-reported clock used later for the first DoubleBox correction.
 	 */
-	onTimelineGenerate: async (context, timeline, playoutPersistentState) => {
+	onTimelineGenerate: async (context, timeline, playoutPersistentState, _previousPartEndState, resolvedPieces) => {
 		const playoutState = playoutPersistentState as BlueprintPlayoutPersistentStore<SpravyPlayoutState>
 		const firstTakePartInstanceId = playoutState.getKey('countupFirstTakePartInstanceId')
 		const reportedStartedPlayback = context.currentPartInstance?.timings?.reportedStartedPlayback
@@ -120,6 +121,12 @@ export const baseManifest: Omit<ShowStyleBlueprintManifest<ShowStyleConfig>, 'bl
 		) {
 			playoutState.setKey('countupStartedAt', reportedStartedPlayback)
 		}
+		bridgeLedPreShowIntoFirstPart(
+			timeline,
+			resolvedPieces,
+			context.currentPartInstance?._id,
+			context.previousPartInstance?._id
+		)
 		return { timeline }
 	},
 	/**

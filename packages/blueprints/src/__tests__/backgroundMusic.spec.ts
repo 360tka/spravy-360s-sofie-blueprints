@@ -122,7 +122,13 @@ describe('bg-music piece declarations', () => {
 		)
 		expect(bedInputs).toHaveLength(1)
 		expect(bedInputs[0].enable).toEqual({ start: 0 })
-		expect((bedInputs[0].content as { restart?: string }).restart).toBeUndefined()
+		// Every bg-music element rewinds the bed: RESTART_INPUT fires when this key changes.
+		expect((bedInputs[0].content as { restart?: string }).restart).toBe('part-x_bg_music')
+		const other = createRequiredBedPiece(vmixStudioConfig, 'loops/bg_music_c.wav', 'BG music C', 'part-y_bg_music')
+		const otherInput = other.content.timelineObjects.find(
+			(tl) => String(tl.layer) === (VMixLayers.VMixBedC as string)
+		)
+		expect((otherInput?.content as { restart?: string }).restart).toBe('part-y_bg_music')
 		// Flat volume — no hit envelope, no fade.
 		const audioC = piece?.content.timelineObjects.find(
 			(tl) => String(tl.layer) === (VMixLayers.VMixBedCAudio as string)
