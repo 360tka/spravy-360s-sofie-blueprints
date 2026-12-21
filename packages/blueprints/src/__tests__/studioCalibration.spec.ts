@@ -848,5 +848,15 @@ describe('countup show clock', () => {
 			expect(await runSetAsNext('seg-2', [continued(), makeRevealInstance()])).toHaveLength(0)
 			expect(await runSetAsNext('seg-2', [continued({ countupFixedSchedule: true })])).toHaveLength(0)
 		})
+
+		it('leaves pre-marker bounded and AdLib counters alone (no privateData)', async () => {
+			const legacyBounded = {
+				...continued(),
+				piece: { ...continued().piece, enable: { start: 0, duration: 60000 } },
+			}
+			const legacyAdLib = { ...continued(), adLibSourceId: 'adlib-countup' }
+			expect(await runSetAsNext('seg-2', [legacyBounded])).toHaveLength(0)
+			expect(await runSetAsNext('seg-2', [legacyAdLib])).toHaveLength(0)
+		})
 	})
 })

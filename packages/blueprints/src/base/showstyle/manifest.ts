@@ -308,6 +308,19 @@ function predictedShowElapsedAtAutoNextStart(
 }
 
 /**
+ * Bounded or AdLib countup — keeps its own schedule. Falls back to what Core
+ * already records (authored duration, AdLib source) so reveals created before
+ * the `countupFixedSchedule` marker existed are recognised too.
+ */
+function isFixedScheduleCountup(instance: IBlueprintPieceInstance): boolean {
+	return (
+		!!(instance.piece.privateData as CountupPiecePrivateData | undefined)?.countupFixedSchedule ||
+		instance.piece.enable.duration !== undefined ||
+		instance.adLibSourceId !== undefined
+	)
+}
+
+/**
  * Segment boundary: replace the countup carried in from the previous segment
  * with a fresh copy in the nexted part, so its milestones are rescheduled from
  * the record clock (onTake / the auto-next prediction retime it). Never at part
@@ -324,8 +337,7 @@ async function resyncCountupAtSegmentStart(
 	)
 	// Nothing carried in, or the part already starts its own (authored or resynced) copy.
 	if (!reveals.length || reveals.some((instance) => !instance.infinite?.fromPreviousPart)) return
-	if (reveals.some((instance) => (instance.piece.privateData as CountupPiecePrivateData)?.countupFixedSchedule))
-		return
+	if (reveals.some(isFixedScheduleCountup)) return
 	await context.insertPiece('next', createCountupRevealPiece(context, studioConfig, nextPartInstance.part.externalId))
 }
 
