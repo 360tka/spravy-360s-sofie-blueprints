@@ -1,9 +1,11 @@
-import { BlueprintResultPart, TSR } from '@sofie-automation/blueprints-integration'
+import { BlueprintResultPart, IBlueprintPiece, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { PartContext } from '../../../common/context.js'
 import { SomeObject } from '../../../common/definitions/objects.js'
+import { literal } from '../../../common/util.js'
 import { TimelineBlueprintExt } from '../../studio/customTypes.js'
 import { StudioConfig } from '../../studio/helpers/config.js'
+import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
 import { IntroProps, PartProps } from '../definitions/index.js'
 import {
 	createOutroBackgroundMusicMutePiece,
@@ -45,11 +47,7 @@ export function generateOutroPart(
 		getVmixActiveBedForGeneration(context.rundownId),
 		outroOffsetMs
 	)
-	bedEndPiece.content.timelineObjects = [
-		...leadingIntroMicRampObjects(config, part.objects, outroOffsetMs),
-		...(bedEndPiece.content.timelineObjects ?? []),
-	]
-	return generateIntroPart(
+	const result = generateIntroPart(
 		context,
 		part,
 		lookSlot,
@@ -58,6 +56,25 @@ export function generateOutroPart(
 		iluZaverOnAir,
 		bedEndPiece
 	)
+	// The Intro mic window belongs to this part, not to the rundown-long bed-end piece:
+	// a Take away must hand the mic back to the baseline immediately.
+	const introMicRamp = leadingIntroMicRampObjects(config, part.objects, outroOffsetMs)
+	if (introMicRamp.length) {
+		result.pieces.push(
+			literal<IBlueprintPiece>({
+				enable: { start: 0 },
+				externalId: `${part.payload.externalId}_vmix_mic_ramp`,
+				name: 'VMix mic ramp (Intro before Outro)',
+				lifespan: PieceLifespan.WithinPart,
+				sourceLayerId: SourceLayer.VmixMicRamp,
+				outputLayerId: getOutputLayerForSourceLayer(SourceLayer.VmixMicRamp),
+				content: { timelineObjects: introMicRamp },
+				expectedPackages: [],
+				prerollDuration: config.casparcgLatency,
+			})
+		)
+	}
+	return result
 }
 
 /**
