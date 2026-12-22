@@ -9,6 +9,7 @@ import {
 	createOutroBackgroundMusicMutePiece,
 	declaredVmixBedForIngestSegment,
 	getVmixActiveBedForGeneration,
+	isSjvSegmentName,
 	isSportSegmentName,
 	isZaverSegmentName,
 	resetVmixBedGenerationForTests,
@@ -26,6 +27,20 @@ function createRequiredBedPiece(...args: Parameters<typeof createBackgroundMusic
 	if (!piece) throw new Error('expected bg-music bed piece')
 	return piece
 }
+
+describe('isSjvSegmentName', () => {
+	it('matches the full name and the RE preset name "SJV"', () => {
+		expect(isSjvSegmentName('SPRÁVY JEDNOU VETOU')).toBe(true)
+		expect(isSjvSegmentName('SJV')).toBe(true)
+		expect(isSjvSegmentName('sjv 2')).toBe(true)
+	})
+
+	it('does not match names that merely start with sjv letters', () => {
+		expect(isSjvSegmentName('SJVx')).toBe(false)
+		expect(isSjvSegmentName('SJVł')).toBe(false)
+		expect(isSjvSegmentName('Správy')).toBe(false)
+	})
+})
 
 describe('isSportSegmentName', () => {
 	it('matches Šport segment names', () => {
