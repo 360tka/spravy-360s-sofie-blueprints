@@ -134,6 +134,10 @@ function getTemplateAttributes(
 		if (!source) return {}
 		return {
 			source,
+			// Default on: only an explicit false turns the prefix off (matches the template).
+			...(templateAttributes.sourcePrefix === false || templateAttributes.sourcePrefix === 'false'
+				? { sourcePrefix: false }
+				: {}),
 			...(isTruthyAttribute(templateAttributes.insideIlu) ? { insideIlu: true } : {}),
 		}
 	}

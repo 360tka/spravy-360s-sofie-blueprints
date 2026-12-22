@@ -42,6 +42,8 @@ export enum CasparCGLayers {
 	CasparCGClipPlayer2B = 'casparcg_clip_player2_b',
 	/** Headline ILU media framed with MIXER FILL — must not share ClipPlayer1 with the bg loop. */
 	CasparCGIluPlayer = 'casparcg_ilu_player',
+	/** LED `loops/zaver_loop` (layer 116) — alpha loop drawn over the ilu-zaver avízo. */
+	CasparCGLedLoopOverIlu = 'casparcg_led_loop_over_ilu',
 	/** LED pod underlay under headline ILU movs (`assets/pod_headline`, layer 112). */
 	CasparCGLedPodHeadline = 'casparcg_led_pod_headline',
 	/**

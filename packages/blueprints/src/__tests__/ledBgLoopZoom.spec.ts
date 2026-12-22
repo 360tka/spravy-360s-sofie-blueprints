@@ -78,6 +78,8 @@ describe('editorial LED Background pieces', () => {
 			file: 'loops/zaver_loop',
 			loop: true,
 		})
+		// Alpha loop framing the ilu-zaver avízo (LED 115) — must draw above it.
+		expect(led?.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGLedLoopOverIlu)
 	})
 
 	it('emits no LED Background pieces from segment names or look types when none are editorially present', () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { IBlueprintPart, IBlueprintPiece, PieceLifespan, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
+import { IntroProps, PartProps } from '../base/showstyle/definitions/index.js'
 import { getSegment } from '../base/showstyle/getSegment.js'
 import { getAudioObjectOnLayer } from '../base/showstyle/helpers/audio.js'
 import {
@@ -36,7 +37,7 @@ import {
 	vmixStingerForWipeFile,
 } from '../base/showstyle/helpers/visionMixer.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
-import { leadingIntroMicRampObjects } from '../base/showstyle/part-adapters/outro.js'
+import { generateOutroPart, leadingIntroMicRampObjects } from '../base/showstyle/part-adapters/outro.js'
 import { getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { getRundown } from '../base/showstyle/rundown/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
@@ -47,6 +48,7 @@ import { getVMixMappings } from '../base/studio/applyConfig/mappings/vmix.js'
 import { TimelineBlueprintExt } from '../base/studio/customTypes.js'
 import { AudioSourceType, StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
 import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../base/studio/layers.js'
+import { PartContext } from '../common/context.js'
 import { ObjectType, SomeObject, VideoObject } from '../common/definitions/objects.js'
 import {
 	baseStudioConfig,
@@ -2244,6 +2246,38 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		})
 		// Outro-only part: the Outro piece's own ramp is enough.
 		expect(leadingIntroMicRampObjects(MIC_CONFIG, [video('outro', 'assets/outro', 0, 4000)], 0)).toEqual([])
+	})
+
+	it('ties the leading Intro mic window to the part, not the rundown-long Outro piece', () => {
+		resetVmixBedGenerationForTests()
+		const intermediate = convertIngestData(
+			mockIngestContext,
+			smokeExportToIngestSegment(loadSmokeRundownExport(), 'seg-outro')
+		)
+		const outro = intermediate.parts.find((part) => part.payload.name === 'Outro')
+		expect(outro).toBeDefined()
+		if (!outro) return
+		// Mixed part: Intro cue at 0, Outro cue later.
+		for (const obj of outro.objects) obj.objectTime = 10000
+		outro.objects.unshift({
+			id: 'intro',
+			objectType: ObjectType.Video,
+			clipName: 'assets/intro',
+			objectTime: 0,
+			duration: 5000,
+			isAdlib: false,
+			attributes: { playLayer: 'effects', fileName: 'assets/intro' },
+		} as unknown as SomeObject)
+		const pieces = generateOutroPart(
+			new PartContext(vmixContext(MIC_CONFIG), outro.payload.externalId),
+			outro as PartProps<IntroProps>
+		).pieces
+		const ramp = pieces.find((piece) => piece.sourceLayerId === (SourceLayer.VmixMicRamp as string))
+		expect(ramp?.lifespan).toBe(PieceLifespan.WithinPart)
+		expect(audioOnLayer(ramp ? [ramp] : [], VMixLayers.VMixMicAudio)).toHaveLength(1)
+		// The rundown-scoped bed-end piece only carries the Outro-cue mic ramp.
+		const bedEnd = pieces.find((piece) => piece.name === 'BG music mute (Outro)')
+		expect(audioOnLayer(bedEnd ? [bedEnd] : [], VMixLayers.VMixMicAudio)).toHaveLength(1)
 	})
 
 	it('restores the mod mic one second before the intro ends', () => {

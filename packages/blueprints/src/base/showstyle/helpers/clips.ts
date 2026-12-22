@@ -413,8 +413,11 @@ function layeredVideoSourceLayer(playLayer: VideoPlayLayer): SourceLayer {
 }
 
 /** Caspar layer for a layered video — wipes have none (vMix plays the stinger). */
-function layeredVideoCasparLayer(playLayer: Exclude<VideoPlayLayer, 'wipe'>): CasparCGLayers {
+function layeredVideoCasparLayer(playLayer: Exclude<VideoPlayLayer, 'wipe'>, fileName: string): CasparCGLayers {
 	if (playLayer === 'effects') return CasparCGLayers.CasparCGPgmIntroPlayer
+	// zaver_loop has alpha and frames the ilu-zaver avízo (115) — it must draw over it.
+	// Same source layer as the other loops, so the next LED Background piece still replaces it.
+	if (fileName === 'loops/zaver_loop') return CasparCGLayers.CasparCGLedLoopOverIlu
 	return CasparCGLayers.CasparCGClipPlayer1
 }
 
@@ -629,7 +632,7 @@ export function parseLayeredVideosFromObjects(
 
 		const fileName = normalizeLayeredVideoFileName(playLayer, rawFileName)
 
-		const casparLayer = playLayer === 'wipe' ? undefined : layeredVideoCasparLayer(playLayer)
+		const casparLayer = playLayer === 'wipe' ? undefined : layeredVideoCasparLayer(playLayer, fileName)
 		const sourceLayer = layeredVideoSourceLayer(playLayer)
 		const loop = playLayer === 'background' || isTruthyAttribute(object.attributes?.loop)
 		const transitionLabel =

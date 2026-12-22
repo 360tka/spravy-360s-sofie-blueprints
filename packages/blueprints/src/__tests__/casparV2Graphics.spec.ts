@@ -294,6 +294,30 @@ describe('casparV2Graphics', () => {
 		expect(src?.content.timelineObjects?.[0]?.layer).not.toBe(tema?.content.timelineObjects?.[0]?.layer)
 	})
 
+	it('passes sourcePrefix to gfx/source only when the Zdroj prefix toggle is off', () => {
+		const data = (attributes: Record<string, unknown>) => {
+			const piece = parseGraphicsFromObjects(baseStudioConfig, [
+				{
+					id: 'src-prefix',
+					objectType: ObjectType.Graphic,
+					clipName: 'gfx/source',
+					objectTime: 0,
+					duration: 3000,
+					isAdlib: false,
+					attributes: { source: 'TASR', ...attributes },
+				},
+			]).pieces[0]
+			return (piece?.content.timelineObjects?.[0]?.content as TSR.TimelineContentCCGTemplate)?.data
+		}
+		expect(data({ sourcePrefix: false })).toEqual({ source: 'TASR', sourcePrefix: false })
+		expect(data({ sourcePrefix: 'false' })).toEqual({ source: 'TASR', sourcePrefix: false })
+		// On, or absent on pieces made before the toggle: the template default (prefix on) applies.
+		expect(data({ sourcePrefix: true })).toEqual({ source: 'TASR' })
+		expect(data({})).toEqual({ source: 'TASR' })
+		expect(data({ sourcePrefix: '' })).toEqual({ source: 'TASR' })
+		expect(data({ sourcePrefix: '1' })).toEqual({ source: 'TASR' })
+	})
+
 	it('passes insideIlu to gfx/source when the DoubleBox window toggle is on', () => {
 		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
