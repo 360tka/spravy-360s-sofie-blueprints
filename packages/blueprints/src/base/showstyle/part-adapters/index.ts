@@ -75,6 +75,7 @@ import { generateDVEPart } from './dve.js'
 import { generateGfxPart } from './gfx.js'
 import { generateIntroPart } from './intro.js'
 import { generateLayeredVideoPart } from './layeredVideo.js'
+import { generateOutroPart } from './outro.js'
 import { generateRemotePart } from './remote.js'
 import { generateVOPart } from './vo.js'
 import { generateVTPart } from './vt.js'
@@ -293,7 +294,8 @@ export function generateParts(
 				// resolveLookSlotForPart only peeked for Intro — record the slot it
 				// actually claimed so the idle-preview same-slot guard sees it.
 				partLookSlots[partLookSlots.length - 1] = introLook
-				newPart = generateIntroPart(
+				// RE `Outro` parts parse as Intro overlays; the Outro adapter also ends the beds.
+				newPart = (partHasOutroOverlay(rawPart.objects) ? generateOutroPart : generateIntroPart)(
 					partContext,
 					rawPart as unknown as PartProps<IntroProps>,
 					introLook,

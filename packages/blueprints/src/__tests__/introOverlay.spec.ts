@@ -5,7 +5,9 @@ import { PieceLifespan } from '@sofie-automation/blueprints-integration'
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { IntroProps, PartProps, PartType } from '../base/showstyle/definitions/index.js'
 import { parseLayeredVideosFromObjects } from '../base/showstyle/helpers/clips.js'
+import { generateParts } from '../base/showstyle/part-adapters/index.js'
 import { generateIntroPart } from '../base/showstyle/part-adapters/intro.js'
+import { generateOutroPart } from '../base/showstyle/part-adapters/outro.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
 import { findIntroOverlayVideo, parseIntro } from '../base/showstyle/sofie-editor-parsers/intro.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
@@ -130,12 +132,24 @@ describe('intro overlay + bg-loop layered videos', () => {
 		const notifyUserError = vi.fn()
 		const baseContext = mockSegmentContext()
 		baseContext.notifyUserError = notifyUserError
-		const result = generateIntroPart(
+		const result = generateOutroPart(
 			new PartContext(baseContext, outroPart.payload.externalId),
 			outroPart as PartProps<IntroProps>
 		)
 
 		expect(result.pieces.some((piece) => piece.name.startsWith('Outro |'))).toBe(true)
+		// The Outro adapter must end the beds (fade + stop), not only ramp the mic.
+		const bedEnd = result.pieces.find((piece) => piece.name === 'BG music mute (Outro)')
+		expect(bedEnd?.lifespan).toBe(PieceLifespan.OutOnRundownEnd)
+		expect(
+			bedEnd?.content.timelineObjects?.some((obj) => (obj.content as { playing?: boolean }).playing === false)
+		).toBe(true)
+		expect(result.pieces.some((piece) => piece.name === 'BG music mute (Intro)')).toBe(false)
+		// Segment generation routes the RE Outro part to the Outro adapter.
+		const routed = generateParts(mockSegmentContext(), segment).parts.find(
+			(generated) => generated.part.externalId === outroPart.payload.externalId
+		)
+		expect(routed?.pieces.some((piece) => piece.name === 'BG music mute (Outro)')).toBe(true)
 		expect(notifyUserError.mock.calls.map(([message]) => message)).not.toContain(
 			'Missing intro overlay video on timeline'
 		)

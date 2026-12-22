@@ -1,4 +1,4 @@
-import { BlueprintResultPart } from '@sofie-automation/blueprints-integration'
+import { BlueprintResultPart, IBlueprintPiece } from '@sofie-automation/blueprints-integration'
 
 import { PartContext } from '../../../common/context.js'
 import { SourceLayer } from '../applyconfig/layers.js'
@@ -31,7 +31,9 @@ export function generateIntroPart(
 	lookSlot: LookSlot = 'B',
 	previousLookSlot?: LookSlot,
 	previousPartHadWeather: boolean = false,
-	iluZaverOnAir: boolean = false
+	iluZaverOnAir: boolean = false,
+	/** Overrides the Intro mic-ramp piece — the Outro adapter passes its bed fade + stop piece. */
+	bgMusicPiece?: IBlueprintPiece
 ): BlueprintResultPart {
 	const config = parseConfig(context).studio
 
@@ -90,7 +92,7 @@ export function generateIntroPart(
 		return candidateEnds.length ? Math.max(...candidateEnds) : undefined
 	})()
 	const introDurationMs = part.payload.duration > 0 ? part.payload.duration : clipDerivedDurationMs
-	pieces.push(createIntroBackgroundMusicMutePiece(config, part.payload.externalId, introDurationMs))
+	pieces.push(bgMusicPiece ?? createIntroBackgroundMusicMutePiece(config, part.payload.externalId, introDurationMs))
 	// Do not PLAY countup here. Reveal is opacity 0 until the first wipe into DoubleBox
 	// after MOD; a mute piece would start PLAY at opacity 1 under the intro overlay.
 	// The visual-only HTML countup needs no Intro mute copy.
