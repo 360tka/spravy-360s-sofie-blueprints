@@ -129,6 +129,12 @@ function getTemplateAttributes(
 	delete templateAttributes.bypass
 	delete templateAttributes.volume
 
+	if (normalizedClip === 'gfx/subtitles') {
+		// Live text arrives from the feeder via CG UPDATE; the piece only carries optional opening text.
+		const text = typeof templateAttributes.text === 'string' ? templateAttributes.text.trim() : ''
+		return text ? { text } : {}
+	}
+
 	if (normalizedClip === 'gfx/source') {
 		const source = typeof templateAttributes.source === 'string' ? templateAttributes.source.trim() : ''
 		if (!source) return {}
@@ -636,6 +642,8 @@ function getGraphicSourceLayer(object: GraphicObjectBase): SourceLayer {
 		return SourceLayer.Logo
 	} else if (isPocasieGraphic(object) || object.clipName.match(/fullscreen/i)) {
 		return SourceLayer.GFX
+	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/subtitles') {
+		return SourceLayer.PgmSubtitles
 	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/source') {
 		// Own source layer: sharing PgmLowerThird made SRC and L3D-T prune each other.
 		return SourceLayer.PgmSource
@@ -661,6 +669,9 @@ function getGraphicTlLayer(object: GraphicObjectBase): CasparCGLayers {
 		// channel — unused during the opening, so the nameplate survives the look
 		// A↔B swaps instead of being EMPTYed with the outgoing look's L3D layer.
 		return CasparCGLayers.CasparCGGraphicsHeadline
+	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/subtitles') {
+		// Clean-GFX channel, fixed layer: the live text feeder targets one address across look swaps.
+		return CasparCGLayers.CasparCGGraphicsSubtitles
 	} else if (
 		normalizeGraphicClipName(object.clipName) === 'gfx/source' &&
 		isTruthyAttribute(object.attributes.insideIlu)

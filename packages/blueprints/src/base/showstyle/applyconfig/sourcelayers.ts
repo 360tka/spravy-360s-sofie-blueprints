@@ -101,6 +101,13 @@ export function getSourceLayer(): ISourceLayer[] {
 			abbreviation: 'SRC',
 		},
 		{
+			_id: SourceLayer.PgmSubtitles,
+			type: SourceLayerType.GRAPHICS,
+			_rank: 205.6,
+			name: 'PGM Subtitles',
+			abbreviation: 'SUB',
+		},
+		{
 			_id: SourceLayer.PgmDoubleBoxLoop,
 			type: SourceLayerType.GRAPHICS,
 			_rank: 204,

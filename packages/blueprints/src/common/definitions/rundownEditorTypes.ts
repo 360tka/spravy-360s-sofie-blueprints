@@ -9,6 +9,8 @@ export const RUNDOWN_EDITOR_GRAPHIC_PIECE_TYPES = [
 	'headline',
 	/** Standalone source pill on PGM (gfx/source). */
 	'source',
+	/** Translation subtitles above the L3D (gfx/subtitles); text is pushed live by a feeder. */
+	'subtitles',
 	/** Thematic DoubleBox left-window ILU (PGM 115) — not headline chrome. */
 	'doublebox-ilu',
 	/**

@@ -84,6 +84,8 @@ export enum CasparCGLayers {
 	CasparCGGraphicsPgmSource = 'casparcg_graphics_pgm_source',
 	/** Look B SRC outside the ILU window (BG B layer 122). */
 	CasparCGGraphicsPgmSourceB = 'casparcg_graphics_pgm_source_b',
+	/** Translation subtitles on the clean-GFX channel (layer 124) — survives look swaps. */
+	CasparCGGraphicsSubtitles = 'casparcg_graphics_subtitles',
 	CasparCGGraphicsTicker = 'casparcg_graphics_ticker',
 	CasparCGGraphicsStrap = 'casparcg_graphics_strap',
 	/** 360° sekúnd logo-bug — mapped to PGM channel (not LED). */

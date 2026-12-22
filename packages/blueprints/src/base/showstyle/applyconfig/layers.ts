@@ -25,6 +25,8 @@ export enum SourceLayer {
 	PgmLowerThird = 'lower_third_pgm',
 	/** SRC pill — own source layer so it is not pruned against the L3D on {@link SourceLayer.PgmLowerThird}. */
 	PgmSource = 'source_pgm',
+	/** Translation subtitles above the L3D — own layer so it never prunes against L3D or SRC. */
+	PgmSubtitles = 'subtitles_pgm',
 	/**
 	 * PGM DoubleBox compositing frame (db_loop). Separate from VT so editorial VT
 	 * parts do not fight an OutOnRundownEnd piece on the exclusive VT source layer.
@@ -121,6 +123,7 @@ export function getOutputLayerForSourceLayer(layer: SourceLayer): OutputLayer {
 		case SourceLayer.IluMedia:
 		case SourceLayer.PgmLowerThird:
 		case SourceLayer.PgmSource:
+		case SourceLayer.PgmSubtitles:
 		case SourceLayer.PgmDoubleBoxLoop:
 		case SourceLayer.FullBgLoop:
 		case SourceLayer.LedBgLoopZoom:
