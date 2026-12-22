@@ -4,6 +4,7 @@ import { IBlueprintPiece, TSR } from '@sofie-automation/blueprints-integration'
 
 import { SourceLayer } from '../base/showstyle/applyconfig/layers.js'
 import { executeIluDuck, IluDuckTriggerMode } from '../base/showstyle/executeActions/iluDuck.js'
+import { LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY } from '../base/showstyle/helpers/pgmLook.js'
 import { CasparCGLayers } from '../base/studio/layers.js'
 
 type Instance = { _id: string; piece: IBlueprintPiece }
@@ -32,13 +33,20 @@ function iluPiece(layer: string, sourceLayerId: string, mixer: object, keyframes
 }
 
 /** Minimal IActionExecutionContext: applies updatePieceInstance in place so presses accumulate. */
-function mockContext(instances: Instance[], opts: { now?: number; keepaliveMs?: number; reject?: boolean } = {}) {
+function mockContext(
+	instances: Instance[],
+	opts: { now?: number; keepaliveMs?: number; handoffMs?: number; reject?: boolean } = {}
+) {
 	const notes: string[] = []
 	const context = {
 		getCurrentTime: () => opts.now ?? 10_000,
 		getPartInstance: async () => ({
 			timings: { reportedStartedPlayback: 1_000 },
-			part: { inTransition: { previousPartKeepaliveDuration: opts.keepaliveMs ?? 840 } },
+			part: {
+				inTransition: { previousPartKeepaliveDuration: opts.keepaliveMs ?? 840 },
+				privateData:
+					opts.handoffMs === undefined ? {} : { [LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY]: opts.handoffMs },
+			},
 		}),
 		getPieceInstances: async () => instances,
 		updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
@@ -98,6 +106,18 @@ describe('ILU duck action', () => {
 			{ _id: 'ilu', piece: iluPiece(CasparCGLayers.CasparCGPgmIluPlayer, 'doublebox-ilu', { volume: 1 }) },
 		]
 		const { context, notes } = mockContext(instances, { now: 1_500, keepaliveMs: 840 })
+
+		await executeIluDuck(context)
+		expect(volumes(instances[0].piece)).toEqual([1])
+		expect(notes).toEqual(['WARN Take in progress — ILU volume not changed'])
+	})
+
+	it('declines between the outgoing off-air point and the vMix program cut', async () => {
+		const instances = [
+			{ _id: 'ilu', piece: iluPiece(CasparCGLayers.CasparCGPgmIluPlayer, 'doublebox-ilu', { volume: 1 }) },
+		]
+		// Take at 1000, keepalive 840, program cut 1000 → 1900 is past keepalive but before the cut.
+		const { context, notes } = mockContext(instances, { now: 1_900, keepaliveMs: 840, handoffMs: 1_000 })
 
 		await executeIluDuck(context)
 		expect(volumes(instances[0].piece)).toEqual([1])

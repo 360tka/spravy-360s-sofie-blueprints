@@ -9,6 +9,7 @@ import {
 import { literal, t } from '../../../common/util.js'
 import { CasparCGLayers } from '../../studio/layers.js'
 import { getOutputLayerForSourceLayer, SourceLayer } from '../applyconfig/layers.js'
+import { LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY } from '../helpers/pgmLook.js'
 import { ActionId } from './actionDefinitions.js'
 
 export enum IluDuckTriggerMode {
@@ -52,11 +53,18 @@ export const iluDuckAdlibAction = (ingestRundown: ExtendedIngestRundown): IBluep
  */
 export async function executeIluDuck(context: IActionExecutionContext, triggerMode?: string): Promise<void> {
 	const reset = triggerMode === IluDuckTriggerMode.RESET
-	// Until the previous part's keepalive ends, its ILU still carries program audio
+	// Until the vMix program cut, the previous part's ILU still carries program audio
 	// (cross-slot Take) — decline rather than duck the incoming ILU nobody hears yet.
 	const part = await context.getPartInstance('current')
 	const startedAt = part?.timings?.reportedStartedPlayback ?? part?.timings?.plannedStartedPlayback
-	const handoffMs = part?.part.inTransition?.previousPartKeepaliveDuration ?? 0
+	const storedHandoffMs = (part?.part.privateData as Record<string, unknown> | undefined)?.[
+		LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY
+	]
+	// Fallback for parts ingested before the handoff point was stored.
+	const handoffMs =
+		typeof storedHandoffMs === 'number'
+			? storedHandoffMs
+			: (part?.part.inTransition?.previousPartKeepaliveDuration ?? 0)
 	if (startedAt === undefined || context.getCurrentTime() < startedAt + handoffMs) {
 		context.notifyUserWarning('Take in progress — ILU volume not changed')
 		return

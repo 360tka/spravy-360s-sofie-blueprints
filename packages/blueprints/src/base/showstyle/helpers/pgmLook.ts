@@ -57,6 +57,7 @@ import {
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
 	vmixOutgoingOffAirMs,
+	vmixProgramCutMs,
 	vmixStingerForWipeFile,
 } from './visionMixer.js'
 
@@ -620,6 +621,9 @@ function applyCasparHotPlayCue(
  * During wipe SFX, mute Caspar mixer volume on SYN/ILU/look clip layers so only the wipe
  * bed is audible (Sisyfos ForceMute alone does not duck look clip audio).
  */
+/** Part `privateData` key: Take-relative ms when the incoming look owns program audio. */
+export const LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY = 'lookAudioHandoffMs'
+
 export function finalizeHypercomposedPart(
 	context: ICommonContext,
 	config: StudioConfig,
@@ -805,6 +809,18 @@ export function finalizeHypercomposedPart(
 			// frame crosses the feed latency right at the cut (cut − worst-case
 			// latency − one frame of headroom).
 			applyHardCutIdleLookHotCue(pieces, Math.max(0, LOOK_HARD_CUT_KEEPALIVE_MS - VMIX_HARD_CUT_RESUME_LEAD_MS))
+		}
+	}
+	if (part.inTransition) {
+		// Take-relative point where program audio leaves the previous look: the vMix
+		// program cut (wipes cut ~160 ms after the outgoing off-air point), or later if
+		// the keepalive holds it. The runtime ILU duck stays off the incoming ILU until then.
+		part.privateData = {
+			...(part.privateData as Record<string, unknown> | undefined),
+			[LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY]: Math.max(
+				part.inTransition.previousPartKeepaliveDuration,
+				vmixProgramCutMs(config, hasWipe, LOOK_HARD_CUT_KEEPALIVE_MS)
+			),
 		}
 	}
 

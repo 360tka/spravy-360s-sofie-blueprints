@@ -30,6 +30,7 @@ import {
 	L3D_OUT_MS,
 	LEAVE_WEATHER_WIPE_AIR_CUT_LAG_MS,
 	LOOK_A_LAYERS,
+	LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY,
 	LOOK_B_LAYERS,
 	LOOK_HARD_CUT_CASPAR_LATENCY_MS,
 	LOOK_HARD_CUT_INCOMING_DELAY_MS,
@@ -48,6 +49,7 @@ import {
 	VMIX_HARD_CUT_RESUME_LEAD_MS,
 	VMIX_STINGER_PREVIEW_LEAD_MS,
 	vmixOutgoingOffAirMs,
+	vmixProgramCutMs,
 } from '../base/showstyle/helpers/visionMixer.js'
 import { generateCameraPart } from '../base/showstyle/part-adapters/camera.js'
 import { generateParts, resolveLookSlotForPart } from '../base/showstyle/part-adapters/index.js'
@@ -1791,6 +1793,10 @@ describe('pgmLook look-kind channels + vMix program switch', () => {
 			vmixOutgoingOffAirMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
 		)
 		expect(result.part.autoNext).toBe(false)
+		// ILU duck handoff = the vMix program cut, ~160 ms after the outgoing off-air point.
+		expect((result.part.privateData as Record<string, unknown>)[LOOK_AUDIO_HANDOFF_PRIVATE_DATA_KEY]).toBe(
+			vmixProgramCutMs(baseStudioConfig, true, LOOK_HARD_CUT_KEEPALIVE_MS)
+		)
 		const l3d = result.pieces
 			.flatMap((piece) => (piece.content.timelineObjects ?? []).map((obj) => ({ piece, obj })))
 			.find(
