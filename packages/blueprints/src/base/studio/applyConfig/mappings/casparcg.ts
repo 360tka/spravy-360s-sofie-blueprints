@@ -197,6 +197,7 @@ export function getCasparCGMappings(config: BlueprintConfig): BlueprintMappings 
 		// cold-started and landed after the wipe had already ended). Also pre-cues
 		// headline ILUs on the same layer.
 		[CasparCGLayers.CasparCGIluPlayer]: casparPreloadMapping(ledChannel, LedChannelLayers.IluPlayer),
+		[CasparCGLayers.CasparCGLedLoopOverIlu]: casparLayerMapping(ledChannel, LedChannelLayers.LoopOverIlu),
 		[CasparCGLayers.CasparCGGraphicsTicker]: casparLayerMapping(ledChannel, LedChannelLayers.GraphicsTicker),
 		[CasparCGLayers.CasparCGGraphicsLowerThird]: casparLayerMapping(
 			ledChannel,

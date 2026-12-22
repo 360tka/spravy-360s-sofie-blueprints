@@ -22,6 +22,8 @@ export const LedChannelLayers = {
 	 */
 	TestFrame: 114,
 	IluPlayer: 115,
+	/** `loops/zaver_loop` — alpha loop that frames the ilu-zaver avízo, so it sits above ILU. */
+	LoopOverIlu: 116,
 	GraphicsTicker: 120,
 	GraphicsLowerThird: 121,
 	GraphicsStrap: 122,
