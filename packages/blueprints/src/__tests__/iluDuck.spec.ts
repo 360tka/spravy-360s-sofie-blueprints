@@ -32,11 +32,17 @@ function iluPiece(layer: string, sourceLayerId: string, mixer: object, keyframes
 }
 
 /** Minimal IActionExecutionContext: applies updatePieceInstance in place so presses accumulate. */
-function mockContext(instances: Instance[]) {
+function mockContext(instances: Instance[], opts: { now?: number; keepaliveMs?: number; reject?: boolean } = {}) {
 	const notes: string[] = []
 	const context = {
+		getCurrentTime: () => opts.now ?? 10_000,
+		getPartInstance: async () => ({
+			timings: { reportedStartedPlayback: 1_000 },
+			part: { inTransition: { previousPartKeepaliveDuration: opts.keepaliveMs ?? 840 } },
+		}),
 		getPieceInstances: async () => instances,
 		updatePieceInstance: async (id: string, piece: Partial<IBlueprintPiece>) => {
+			if (opts.reject) throw new Error('Cannot update an infinite piece that is continued from a previous part')
 			const inst = instances.find((i) => i._id === id)
 			if (!inst) throw new Error(`no piece instance ${id}`)
 			inst.piece = { ...inst.piece, ...piece }
@@ -85,6 +91,29 @@ describe('ILU duck action', () => {
 		await executeIluDuck(context)
 		expect(volumes(instances[0].piece)).toEqual([0.8])
 		expect(volumes(instances[1].piece)).toEqual([1])
+	})
+
+	it('declines while the previous part still carries program audio', async () => {
+		const instances = [
+			{ _id: 'ilu', piece: iluPiece(CasparCGLayers.CasparCGPgmIluPlayer, 'doublebox-ilu', { volume: 1 }) },
+		]
+		const { context, notes } = mockContext(instances, { now: 1_500, keepaliveMs: 840 })
+
+		await executeIluDuck(context)
+		expect(volumes(instances[0].piece)).toEqual([1])
+		expect(notes).toEqual(['WARN Take in progress — ILU volume not changed'])
+	})
+
+	it('reports a rejected update without claiming no ILU is on air', async () => {
+		const instances = [
+			{ _id: 'ilu', piece: iluPiece(CasparCGLayers.CasparCGPgmIluPlayer, 'doublebox-ilu', { volume: 1 }) },
+		]
+		const { context, notes } = mockContext(instances, { reject: true })
+
+		await executeIluDuck(context)
+		expect(notes).toEqual([
+			'WARN ILU volume not changed: Cannot update an infinite piece that is continued from a previous part',
+		])
 	})
 
 	it('warns when no ILU is on air', async () => {

@@ -52,7 +52,16 @@ export const iluDuckAdlibAction = (ingestRundown: ExtendedIngestRundown): IBluep
  */
 export async function executeIluDuck(context: IActionExecutionContext, triggerMode?: string): Promise<void> {
 	const reset = triggerMode === IluDuckTriggerMode.RESET
-	let ducked = 0
+	// Until the previous part's keepalive ends, its ILU still carries program audio
+	// (cross-slot Take) — decline rather than duck the incoming ILU nobody hears yet.
+	const part = await context.getPartInstance('current')
+	const startedAt = part?.timings?.reportedStartedPlayback ?? part?.timings?.plannedStartedPlayback
+	const handoffMs = part?.part.inTransition?.previousPartKeepaliveDuration ?? 0
+	if (startedAt === undefined || context.getCurrentTime() < startedAt + handoffMs) {
+		context.notifyUserWarning('Take in progress — ILU volume not changed')
+		return
+	}
+	let found = 0
 	for (const instance of await context.getPieceInstances('current')) {
 		// The idle preview clones the next ILU onto the off-air slot — never touch it.
 		if (instance.piece.sourceLayerId === (SourceLayer.LookIdlePreview as string)) continue
@@ -62,6 +71,7 @@ export async function executeIluDuck(context: IActionExecutionContext, triggerMo
 		const privateData = (instance.piece.privateData ?? {}) as { iluDuck?: IluDuckState }
 		const editorial = privateData.iluDuck?.editorial ?? editorialVolume(objects)
 		if (editorial === undefined) continue
+		found++
 		const current = privateData.iluDuck?.step ?? 0
 		const step = reset ? 0 : Math.min(current + 1, ILU_DUCK_STEPS.length - 1)
 		const volume = editorial * ILU_DUCK_STEPS[step]
@@ -72,14 +82,13 @@ export async function executeIluDuck(context: IActionExecutionContext, triggerMo
 				content: { ...instance.piece.content, timelineObjects },
 				privateData: { ...privateData, iluDuck: { editorial, step } },
 			})
-			ducked++
 			context.notifyUserInfo(`ILU ${Math.round(ILU_DUCK_STEPS[step] * 100)} %`)
 		} catch (e) {
 			// e.g. an infinite continued from a previous part — Core refuses to edit it.
 			context.notifyUserWarning(`ILU volume not changed: ${e instanceof Error ? e.message : String(e)}`)
 		}
 	}
-	if (ducked === 0) context.notifyUserWarning('No ILU on air')
+	if (found === 0) context.notifyUserWarning('No ILU on air')
 }
 
 type TimelineObject = NonNullable<IBlueprintPiece['content']['timelineObjects']>[number]
