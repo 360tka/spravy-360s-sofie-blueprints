@@ -134,6 +134,9 @@ function getTemplateAttributes(
 		if (!source) return {}
 		return {
 			source,
+			...(templateAttributes.sourcePrefix !== undefined && !isTruthyAttribute(templateAttributes.sourcePrefix)
+				? { sourcePrefix: false }
+				: {}),
 			...(isTruthyAttribute(templateAttributes.insideIlu) ? { insideIlu: true } : {}),
 		}
 	}

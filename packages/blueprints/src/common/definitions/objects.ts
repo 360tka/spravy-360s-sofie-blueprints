@@ -105,6 +105,8 @@ export type GraphicObjectAttributes = {
 	role?: string
 	source?: string
 	sourceEnabled?: boolean | string
+	/** gfx/source: prepend "Zdroj: " (default on; only an explicit false reaches the template). */
+	sourcePrefix?: boolean | string
 	/** Render standalone gfx/source inside the DoubleBox ILU window bounds. */
 	insideIlu?: boolean | string
 	iluFile?: string
