@@ -198,8 +198,12 @@ describe('Outro background music ending', () => {
 		const timelines = piece.content.timelineObjects ?? []
 		const prerollMs = vmixStudioConfig.casparcgLatency
 		const activeFade = timelines.find((tl) => tl.layer === VMixLayers.VMixBedCAudio && 'volume' in tl.content)
-		expect(activeFade?.enable).toEqual({ start: prerollMs })
+		expect(activeFade?.enable).toEqual({ start: prerollMs, duration: 1000 })
 		expect(activeFade?.content).toMatchObject({ volume: 0, fade: 1000, muted: false })
+		// After the fade the active bed's vMix Audio button goes off.
+		const activeOff = timelines.filter((tl) => tl.layer === VMixLayers.VMixBedCAudio)[1]
+		expect(activeOff?.enable).toEqual({ start: prerollMs + 1000 })
+		expect(activeOff?.content).toMatchObject({ volume: 0, muted: true })
 		for (const audioLayer of [VMixLayers.VMixBedAAudio, VMixLayers.VMixBedDAudio]) {
 			const inactive = timelines.find((tl) => tl.layer === audioLayer && 'volume' in tl.content)
 			expect(inactive?.enable).toEqual({ start: prerollMs })
@@ -217,7 +221,7 @@ describe('Outro background music ending', () => {
 		const delayedFade = delayedTimelines.find(
 			(tl) => tl.layer === VMixLayers.VMixBedCAudio && 'volume' in tl.content
 		)
-		expect(delayedFade?.enable).toEqual({ start: prerollMs + 2500 })
+		expect(delayedFade?.enable).toEqual({ start: prerollMs + 2500, duration: 1000 })
 		const delayedStop = delayedTimelines.find((tl) => tl.layer === VMixLayers.VMixBedC)
 		expect(delayedStop?.enable).toEqual({ start: prerollMs + 3500 })
 	})
