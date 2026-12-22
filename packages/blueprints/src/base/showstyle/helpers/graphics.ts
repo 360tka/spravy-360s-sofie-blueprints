@@ -695,7 +695,7 @@ function getGraphicTlLayer(object: GraphicObjectBase): CasparCGLayers {
 		// A↔B swaps instead of being EMPTYed with the outgoing look's L3D layer.
 		return CasparCGLayers.CasparCGGraphicsHeadline
 	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/subtitles') {
-		// Clean-GFX channel, fixed layer: the live text feeder targets one address across look swaps.
+		// Clean-GFX channel: subtitles keep running across look A/B swaps during the clip.
 		return CasparCGLayers.CasparCGGraphicsSubtitles
 	} else if (
 		normalizeGraphicClipName(object.clipName) === 'gfx/source' &&
