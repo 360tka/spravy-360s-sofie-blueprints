@@ -265,7 +265,7 @@ describe('casparV2Graphics', () => {
 		expect(caspar?.data).toEqual({ source: 'TASR' })
 	})
 
-	it('routes gfx/subtitles to the fixed clean-GFX layer with opening text only', () => {
+	it('routes gfx/subtitles to the fixed clean-GFX layer with valid cues and opening text only', () => {
 		const piece = parseGraphicsFromObjects(baseStudioConfig, [
 			{
 				id: 'sub1',
@@ -274,7 +274,15 @@ describe('casparV2Graphics', () => {
 				objectTime: 0,
 				duration: 3000,
 				isAdlib: false,
-				attributes: { text: ' Dobrý deň. ', source: 'TASR' },
+				attributes: {
+					text: ' Dobrý deň. ',
+					source: 'TASR',
+					cues: JSON.stringify([
+						{ start: 0, end: 1500, text: 'Dobrý deň.' },
+						{ start: 2000, end: 1000, text: 'zlý čas' },
+						{ start: 0, end: 1, text: ' ' },
+					]),
+				},
 			},
 		]).pieces[0]
 
@@ -282,7 +290,10 @@ describe('casparV2Graphics', () => {
 		expect(piece?.content.timelineObjects?.[0]?.layer).toBe(CasparCGLayers.CasparCGGraphicsSubtitles)
 		const caspar = piece?.content.timelineObjects?.[0]?.content as TSR.TimelineContentCCGTemplate
 		expect(caspar?.name).toBe('gfx/subtitles')
-		expect(caspar?.data).toEqual({ text: 'Dobrý deň.' })
+		expect(caspar?.data).toEqual({
+			text: 'Dobrý deň.',
+			cues: JSON.stringify([{ start: 0, end: 1500, text: 'Dobrý deň.' }]),
+		})
 	})
 
 	it('keeps SRC and L3D-T on separate source + Caspar layers so both air together', () => {

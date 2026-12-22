@@ -98,6 +98,8 @@ export type GraphicObjectAttributes = {
 	description?: string
 	location?: string
 	text?: string
+	/** gfx/subtitles: RE-exported JSON `[{start,end,text}]` (ms from the piece start) — parsed in graphics.ts. */
+	cues?: string
 	title?: string
 	subtitle?: string
 	headline?: string

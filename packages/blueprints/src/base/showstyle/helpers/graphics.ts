@@ -117,6 +117,30 @@ function isIluZaver(object: GraphicObjectBase): boolean {
 	return normalizeGraphicClipName(object.clipName) === 'gfx/ilu-zaver' && !!object.attributes.iluFile
 }
 
+type SubtitleCue = { start: number; end: number; text: string }
+
+/** Trust boundary: ingest JSON from the RE — keep only well-formed cues. */
+function parseSubtitleCues(raw: unknown): SubtitleCue[] {
+	let value: unknown = raw
+	if (typeof raw === 'string') {
+		try {
+			value = JSON.parse(raw)
+		} catch {
+			return []
+		}
+	}
+	if (!Array.isArray(value)) return []
+	return value.filter(
+		(cue): cue is SubtitleCue =>
+			!!cue &&
+			Number.isFinite(cue.start) &&
+			Number.isFinite(cue.end) &&
+			cue.end > cue.start &&
+			typeof cue.text === 'string' &&
+			cue.text.trim() !== ''
+	)
+}
+
 function getTemplateAttributes(
 	clipName: string,
 	attributes: GraphicObjectAttributes,
@@ -130,9 +154,10 @@ function getTemplateAttributes(
 	delete templateAttributes.volume
 
 	if (normalizedClip === 'gfx/subtitles') {
-		// Live text arrives from the feeder via CG UPDATE; the piece only carries optional opening text.
+		// RE exports `cues` (JSON: translated clip lines, ms from the piece start); `text` is a manual fallback.
 		const text = typeof templateAttributes.text === 'string' ? templateAttributes.text.trim() : ''
-		return text ? { text } : {}
+		const cues = parseSubtitleCues(templateAttributes.cues)
+		return { ...(cues.length ? { cues: JSON.stringify(cues) } : {}), ...(text ? { text } : {}) }
 	}
 
 	if (normalizedClip === 'gfx/source') {
