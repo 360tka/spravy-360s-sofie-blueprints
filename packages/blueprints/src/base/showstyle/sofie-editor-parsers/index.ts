@@ -60,11 +60,12 @@ function hasLayeredVideoPiece(part: EditorIngestPart): boolean {
 	})
 }
 
-function hasGraphicPiece(part: EditorIngestPart): boolean {
+function hasGraphicPiece(part: EditorIngestPart, ignoreSubtitles = false): boolean {
 	return part.pieces.some(
 		(piece) =>
-			(piece.objectType as ObjectType) === ObjectType.Graphic ||
-			(piece.objectType as ObjectType) === ObjectType.SteppedGraphic
+			((piece.objectType as ObjectType) === ObjectType.Graphic ||
+				(piece.objectType as ObjectType) === ObjectType.SteppedGraphic) &&
+			!(ignoreSubtitles && piece.clipName === 'gfx/subtitles')
 	)
 }
 
@@ -87,7 +88,8 @@ export function parseEditorPart(partPayload: EditorIngestPart): PartProps<AllPro
 		return parseDVE(partPayload)
 	}
 	if (partType.match(/gfx/i)) {
-		if (hasGraphicPiece(partPayload)) {
+		// Subtitles caption a clip: alone they must not turn a recovered Intro (below) into GFX.
+		if (hasGraphicPiece(partPayload, hasMainVideoPiece(partPayload))) {
 			return parseGfx(partPayload)
 		}
 		// Operator recovery: GFX + plain video-only was used for overlay intros → Intro.
