@@ -65,7 +65,12 @@ function hasGraphicPiece(part: EditorIngestPart, ignoreSubtitles = false): boole
 		(piece) =>
 			((piece.objectType as ObjectType) === ObjectType.Graphic ||
 				(piece.objectType as ObjectType) === ObjectType.SteppedGraphic) &&
-			!(ignoreSubtitles && piece.clipName === 'gfx/subtitles')
+			!(
+				ignoreSubtitles &&
+				String(piece.clipName ?? '')
+					.trim()
+					.toLowerCase() === 'gfx/subtitles'
+			)
 	)
 }
 
