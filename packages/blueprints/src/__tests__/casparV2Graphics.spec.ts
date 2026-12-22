@@ -314,6 +314,8 @@ describe('casparV2Graphics', () => {
 		// On, or absent on pieces made before the toggle: the template default (prefix on) applies.
 		expect(data({ sourcePrefix: true })).toEqual({ source: 'TASR' })
 		expect(data({})).toEqual({ source: 'TASR' })
+		expect(data({ sourcePrefix: '' })).toEqual({ source: 'TASR' })
+		expect(data({ sourcePrefix: '1' })).toEqual({ source: 'TASR' })
 	})
 
 	it('passes insideIlu to gfx/source when the DoubleBox window toggle is on', () => {
