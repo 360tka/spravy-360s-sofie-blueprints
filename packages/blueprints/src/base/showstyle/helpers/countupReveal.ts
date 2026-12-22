@@ -357,7 +357,8 @@ export function retimeCountupRevealPieceForShowClock(
 	showElapsedAtPartStartMs: number,
 	options: CountupRevealRetimeOptions = {}
 ): IBlueprintPiece {
-	const retimed = structuredClone(piece)
+	// Core's blueprint VM sandbox has no structuredClone; piece is plain JSON from Mongo.
+	const retimed: IBlueprintPiece = JSON.parse(JSON.stringify(piece))
 	const timelineObjects = retimed.content.timelineObjects ?? []
 	let revealOffsetMs: number | undefined
 	let milestoneStarts: CountupMilestoneStart[] = []

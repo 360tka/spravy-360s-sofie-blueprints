@@ -36,6 +36,7 @@ import {
 	vmixStingerForWipeFile,
 } from '../base/showstyle/helpers/visionMixer.js'
 import { generateParts } from '../base/showstyle/part-adapters/index.js'
+import { leadingIntroMicRampObjects } from '../base/showstyle/part-adapters/outro.js'
 import { getBaseline } from '../base/showstyle/rundown/baseline.js'
 import { getRundown } from '../base/showstyle/rundown/index.js'
 import { convertIngestData } from '../base/showstyle/sofie-editor-parsers/index.js'
@@ -46,7 +47,7 @@ import { getVMixMappings } from '../base/studio/applyConfig/mappings/vmix.js'
 import { TimelineBlueprintExt } from '../base/studio/customTypes.js'
 import { AudioSourceType, StudioConfig, VisionMixerDevice } from '../base/studio/helpers/config.js'
 import { CasparCGLayers, SisyfosLayers, VMixLayers } from '../base/studio/layers.js'
-import { ObjectType, VideoObject } from '../common/definitions/objects.js'
+import { ObjectType, SomeObject, VideoObject } from '../common/definitions/objects.js'
 import {
 	baseStudioConfig,
 	loadSmokeRundownExport,
@@ -2220,6 +2221,29 @@ describe('vMix bed envelope, wipe SFX offset and mic ramp', () => {
 		expect(mic[0].enable).toMatchObject({ start: MIC_CONFIG.casparcgLatency + 150 })
 		expect(mic[0].content).toMatchObject({ muted: false, volume: 0, fade: 150, audioBuses: 'M' })
 		expect(createVmixMicRampDownTimelineObjects(vmixStudioConfig, 0, 1)).toEqual([])
+	})
+
+	it('keeps the Intro mic window in a part whose Outro cue comes later', () => {
+		const video = (id: string, fileName: string, objectTime: number, duration: number) =>
+			({
+				id,
+				objectType: ObjectType.Video,
+				clipName: fileName,
+				objectTime,
+				duration,
+				isAdlib: false,
+				attributes: { playLayer: 'effects', fileName },
+			}) as unknown as SomeObject
+		const objects = [video('intro', 'assets/intro', 0, 5000), video('outro', 'assets/outro', 10000, 4000)]
+		const ramp = leadingIntroMicRampObjects(MIC_CONFIG, objects, 10000)
+		expect(ramp).toHaveLength(1)
+		expect(ramp[0].layer).toBe(VMixLayers.VMixMicAudio)
+		expect(ramp[0].enable).toEqual({
+			start: MIC_CONFIG.casparcgLatency + 150,
+			end: MIC_CONFIG.casparcgLatency + 5000 - INTRO_MIC_RESTORE_BEFORE_END_MS,
+		})
+		// Outro-only part: the Outro piece's own ramp is enough.
+		expect(leadingIntroMicRampObjects(MIC_CONFIG, [video('outro', 'assets/outro', 0, 4000)], 0)).toEqual([])
 	})
 
 	it('restores the mod mic one second before the intro ends', () => {
