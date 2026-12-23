@@ -117,6 +117,30 @@ function isIluZaver(object: GraphicObjectBase): boolean {
 	return normalizeGraphicClipName(object.clipName) === 'gfx/ilu-zaver' && !!object.attributes.iluFile
 }
 
+type SubtitleCue = { start: number; end: number; text: string }
+
+/** Trust boundary: ingest JSON from the RE — keep only well-formed cues. */
+function parseSubtitleCues(raw: unknown): SubtitleCue[] {
+	let value: unknown = raw
+	if (typeof raw === 'string') {
+		try {
+			value = JSON.parse(raw)
+		} catch {
+			return []
+		}
+	}
+	if (!Array.isArray(value)) return []
+	return value.filter(
+		(cue): cue is SubtitleCue =>
+			!!cue &&
+			Number.isFinite(cue.start) &&
+			Number.isFinite(cue.end) &&
+			cue.end > cue.start &&
+			typeof cue.text === 'string' &&
+			cue.text.trim() !== ''
+	)
+}
+
 function getTemplateAttributes(
 	clipName: string,
 	attributes: GraphicObjectAttributes,
@@ -128,6 +152,13 @@ function getTemplateAttributes(
 	delete templateAttributes.iluPrerendered
 	delete templateAttributes.bypass
 	delete templateAttributes.volume
+
+	if (normalizedClip === 'gfx/subtitles') {
+		// RE exports `cues` (JSON: translated clip lines, ms from the piece start); `text` is a manual fallback.
+		const text = typeof templateAttributes.text === 'string' ? templateAttributes.text.trim() : ''
+		const cues = parseSubtitleCues(templateAttributes.cues)
+		return { ...(cues.length ? { cues: JSON.stringify(cues) } : {}), ...(text ? { text } : {}) }
+	}
 
 	if (normalizedClip === 'gfx/source') {
 		const source = typeof templateAttributes.source === 'string' ? templateAttributes.source.trim() : ''
@@ -640,6 +671,8 @@ function getGraphicSourceLayer(object: GraphicObjectBase): SourceLayer {
 		return SourceLayer.Logo
 	} else if (isPocasieGraphic(object) || object.clipName.match(/fullscreen/i)) {
 		return SourceLayer.GFX
+	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/subtitles') {
+		return SourceLayer.PgmSubtitles
 	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/source') {
 		// Own source layer: sharing PgmLowerThird made SRC and L3D-T prune each other.
 		return SourceLayer.PgmSource
@@ -665,6 +698,9 @@ function getGraphicTlLayer(object: GraphicObjectBase): CasparCGLayers {
 		// channel — unused during the opening, so the nameplate survives the look
 		// A↔B swaps instead of being EMPTYed with the outgoing look's L3D layer.
 		return CasparCGLayers.CasparCGGraphicsHeadline
+	} else if (normalizeGraphicClipName(object.clipName) === 'gfx/subtitles') {
+		// Clean-GFX channel: subtitles keep running across look A/B swaps during the clip.
+		return CasparCGLayers.CasparCGGraphicsSubtitles
 	} else if (
 		normalizeGraphicClipName(object.clipName) === 'gfx/source' &&
 		isTruthyAttribute(object.attributes.insideIlu)

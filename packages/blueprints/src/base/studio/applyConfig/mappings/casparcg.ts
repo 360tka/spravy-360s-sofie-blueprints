@@ -220,6 +220,12 @@ export function getCasparCGMappings(config: BlueprintConfig): BlueprintMappings 
 			LookaheadMode.NONE
 		),
 
+		[CasparCGLayers.CasparCGGraphicsSubtitles]: casparLayerMapping(
+			pgmChannel,
+			PgmChannelLayers.GraphicsSubtitles,
+			LookaheadMode.NONE
+		),
+
 		[CasparCGLayers.CasparCGDebugLabelLed]: casparLayerMapping(ledChannel, DEBUG_CHANNEL_LABEL_LAYER),
 		[CasparCGLayers.CasparCGDebugLabelPgm]: casparLayerMapping(pgmChannel, DEBUG_CHANNEL_LABEL_LAYER),
 		[CasparCGLayers.CasparCGDebugLabelDoubleBox]: casparLayerMapping(bgChannelA, DEBUG_CHANNEL_LABEL_LAYER),

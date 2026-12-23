@@ -194,6 +194,47 @@ describe('intro overlay + bg-loop layered videos', () => {
 		).toBe(true)
 	})
 
+	it('keeps the Intro recovery when subtitles are the only graphic', () => {
+		const ingest = smokeExportToIngestSegment(exportData, 'seg-intro')
+		ingest.parts.push({
+			externalId: 'part-gfx-intro-subs',
+			name: 'Intro with subtitles',
+			payload: {
+				segmentId: 'seg-intro',
+				externalId: 'part-gfx-intro-subs',
+				rank: 9,
+				name: 'Intro with subtitles',
+				type: 'GFX',
+				float: false,
+				script: '',
+				duration: 0,
+				pieces: [
+					{
+						id: 'piece-gfx-subs-video',
+						objectType: 'video',
+						objectTime: 0,
+						duration: 0,
+						clipName: '',
+						attributes: { fileName: 'clips/introMichal.mov' },
+					},
+					{
+						id: 'piece-gfx-subs',
+						objectType: 'subtitles',
+						objectTime: 0,
+						duration: 0,
+						clipName: '',
+						attributes: {},
+					},
+				],
+			},
+		} as (typeof ingest.parts)[number])
+
+		const segment = convertIngestData(mockIngestContext, ingest)
+		const recovered = segment.parts.find((part) => part.payload.name === 'Intro with subtitles')
+		expect(recovered?.type).toBe(PartType.Intro)
+		expect(recovered?.objects.some((obj) => obj.clipName === 'gfx/subtitles')).toBe(true)
+	})
+
 	it('does not turn layered videos into adlibs', () => {
 		const segment = convertIngestData(mockIngestContext, smokeExportToIngestSegment(exportData, 'seg-intro'))
 		const introPart = segment.parts.find((part) => part.payload.name === 'Intro')

@@ -79,6 +79,8 @@ export const PgmChannelLayers = {
 	DoubleBoxLoop: BgChannelLayers.DoubleBoxLoop,
 	GraphicsLowerThird: BgChannelLayers.GraphicsLowerThird,
 	GraphicsLogo: 123,
+	/** Translation subtitles (gfx/subtitles) — clean-GFX, so they survive look A/B swaps. */
+	GraphicsSubtitles: 124,
 	/** Look B L3D on the clean-GFX channel (look A keeps {@link GraphicsLowerThird}). */
 	GraphicsLowerThirdB: 122,
 	/** Intro / znelka / outro — PGM only (never LED). */
